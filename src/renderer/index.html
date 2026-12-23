@@ -14,7 +14,7 @@
     <span id="appicon" title="繁中 PDF 編輯器 v10"><span id="appname" class="sr">繁中 PDF 編輯器 v10</span><svg class="ic ic-app" aria-hidden="true"><use href="#i-app"/></svg></span>
     <div id="quick-access" aria-label="快速存取工具列">
       <button class="qa-btn" data-act="open" title="開啟（Ctrl+O）"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-open"/></svg><span class="sr">開啟</span></button>
-      <button class="qa-btn" data-act="save" title="另存新檔（Ctrl+S）"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-save"/></svg><span class="sr">另存新檔</span></button>
+      <button class="qa-btn" data-act="save" title="原地儲存（Ctrl+S），另存新檔 Ctrl+Shift+S"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-save"/></svg><span class="sr">另存新檔</span></button>
       <button class="qa-btn" data-act="saveOptimized" title="最佳化另存"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-saveopt"/></svg><span class="sr">最佳化另存</span></button>
       <button class="qa-btn" data-act="print" title="列印（Ctrl+P）"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-print"/></svg><span class="sr">列印</span></button>
       <button class="qa-btn" data-act="v3SendTo" title="傳送到/檔案關聯"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-email"/></svg><span class="sr">傳送</span></button>
@@ -139,6 +139,7 @@
       <div id="page-holder">
         <canvas id="page-canvas"></canvas>
         <canvas id="overlay"></canvas>
+        <div id="form-layer"></div>
         <div id="search-layer"></div>
         <div id="loupe" hidden><canvas id="loupe-canvas" width="260" height="260"></canvas></div>
       </div>

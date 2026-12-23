@@ -24,7 +24,7 @@
       S('backupOnOverwrite', '原地覆寫儲存前自動備份 .bak', 'checkbox', true)
     ] },
     { id: 'pageDisplay', name: '頁面顯示', settings: [
-      S('defaultZoom', '開啟文件預設縮放（%）', 'number', 125),
+      S('defaultZoom', '開啟文件預設縮放（%，0=符合寬度）', 'number', 0),
       S('defaultView', '預設檢視模式', 'select', 'single', [['single', '單頁'], ['two', '雙頁'], ['scroll', '連續捲動']]),
       S('smoothZoom', 'Ctrl+滾輪平滑縮放', 'checkbox', true)
     ] },
@@ -191,6 +191,37 @@
       Object.keys(saved).forEach(function (k) { if (!(k in out)) out[k] = saved[k]; });
     }
     return out;
+  }
+  /* 匯入設定安全清理：剔除金鑰與本機路徑/端點欄位，避免惡意設定植入
+     執行檔路徑或把金鑰送往攻擊者端點；既有本機值保留不被匯入覆蓋。 */
+  var SENSITIVE_PREF_KEYS = ['llmApiKey', 'hfToken', 'llamaServerPath', 'modelDir',
+    'llmApiBaseUrl', 'llmOllamaUrl', 'updateUrl', 'tsaUrl'];
+  function sanitizeImportedPrefs(imported, current) {
+    var clean = Object.assign({}, imported || {});
+    SENSITIVE_PREF_KEYS.forEach(function (k) { delete clean[k]; });
+    var out = mergePrefs(clean);
+    SENSITIVE_PREF_KEYS.forEach(function (k) {
+      if (current && current[k] !== undefined) out[k] = current[k];
+    });
+    return out;
+  }
+  /* #3 密碼安全政策範本 */
+  var PASSWORD_POLICIES = [
+    { id:'none', name:'不套用政策', minLength:1, requireUpper:false, requireLower:false, requireDigit:false, requireSymbol:false },
+    { id:'basic', name:'基本（8 碼，含英文字母與數字）', minLength:8, requireUpper:false, requireLower:false, requireDigit:true, requireSymbol:false, requireLetter:true },
+    { id:'strong', name:'強（12 碼，大小寫＋數字＋符號）', minLength:12, requireUpper:true, requireLower:true, requireDigit:true, requireSymbol:true },
+    { id:'gov', name:'機關（14 碼，大小寫＋數字＋符號）', minLength:14, requireUpper:true, requireLower:true, requireDigit:true, requireSymbol:true }
+  ];
+  function validatePasswordPolicy(password, policyId) {
+    var pol = PASSWORD_POLICIES.filter(function(p){return p.id===policyId;})[0] || PASSWORD_POLICIES[0];
+    var pw = String(password || ''), errors = [];
+    if (pw.length < pol.minLength) errors.push('至少 ' + pol.minLength + ' 碼');
+    if (pol.requireLetter && !/[A-Za-z]/.test(pw)) errors.push('需含英文字母');
+    if (pol.requireUpper && !/[A-Z]/.test(pw)) errors.push('需含大寫字母');
+    if (pol.requireLower && !/[a-z]/.test(pw)) errors.push('需含小寫字母');
+    if (pol.requireDigit && !/[0-9]/.test(pw)) errors.push('需含數字');
+    if (pol.requireSymbol && !/[^A-Za-z0-9]/.test(pw)) errors.push('需含符號');
+    return { ok: errors.length === 0, policy: pol, errors: errors };
   }
   function prefCategoriesWithSettings() {
     return PREF_CATEGORIES.filter(function (c) { return c.settings.length; }).length;
@@ -603,9 +634,79 @@
     };
   }
 
+
+  /* ================= 受限運算式/文件腳本（CSP 無 unsafe-eval） =================
+     取代 new Function：只支援數字/字串/括號/四則運算與 doc.* 唯讀欄位，
+     以及 console.log(...) / app.alert(...) 陳述句。 */
+  function evalArithmetic(expr, vars) {
+    var src = String(expr || ''), i = 0;
+    vars = vars || {};
+    function skip() { while (i < src.length && /\s/.test(src[i])) i++; }
+    function parseExpr() {
+      var v = parseTerm();
+      for (;;) { skip(); if (src[i] === '+') { i++; v = add(v, parseTerm()); }
+        else if (src[i] === '-') { i++; v = num(v) - num(parseTerm()); } else return v; }
+    }
+    function add(a, b) {
+      return (typeof a === 'string' || typeof b === 'string') ? String(a) + String(b) : a + b;
+    }
+    function num(v) { var n = Number(v); if (!isFinite(n)) throw new Error('不是數字：' + v); return n; }
+    function parseTerm() {
+      var v = parseFactor();
+      for (;;) { skip();
+        if (src[i] === '*') { i++; v = num(v) * num(parseFactor()); }
+        else if (src[i] === '/') { i++; v = num(v) / num(parseFactor()); }
+        else if (src[i] === '%') { i++; v = num(v) % num(parseFactor()); }
+        else return v; }
+    }
+    function parseFactor() {
+      skip();
+      if (src[i] === '-') { i++; return -num(parseFactor()); }
+      if (src[i] === '+') { i++; return num(parseFactor()); }
+      if (src[i] === '(') { i++; var v = parseExpr(); skip();
+        if (src[i] !== ')') throw new Error('缺少右括號'); i++; return v; }
+      if (src[i] === '"' || src[i] === "'") {
+        var q = src[i++], out = '';
+        while (i < src.length && src[i] !== q) {
+          if (src[i] === '\\') { i++; out += src[i] === 'n' ? '\n' : src[i]; i++; }
+          else out += src[i++];
+        }
+        if (src[i] !== q) throw new Error('字串未結束');
+        i++; return out;
+      }
+      var m = /^[0-9]*\.?[0-9]+/.exec(src.slice(i));
+      if (m) { i += m[0].length; return parseFloat(m[0]); }
+      m = /^[A-Za-z_$][A-Za-z0-9_$.]*/.exec(src.slice(i));
+      if (m) {
+        i += m[0].length;
+        if (m[0] in vars) return vars[m[0]];
+        throw new Error('不支援的變數：' + m[0] + '（僅 doc.numPages/doc.page/doc.title）');
+      }
+      throw new Error('無法解析運算式位置 ' + i);
+    }
+    var result = parseExpr();
+    skip();
+    if (i < src.length) throw new Error('運算式有多餘內容：' + src.slice(i));
+    return result;
+  }
+  function evalDocScript(code, docApi) {
+    var logs = [];
+    var vars = { 'doc.numPages': docApi.numPages, 'doc.page': docApi.page,
+      'doc.title': docApi.title || '' };
+    String(code || '').split(';').forEach(function (stmt) {
+      stmt = stmt.trim();
+      if (!stmt) return;
+      var m = /^(console\.log|app\.alert)\s*\((.*)\)$/s.exec(stmt);
+      if (!m) throw new Error('僅支援 console.log(...) 與 app.alert(...)：' + stmt.slice(0, 40));
+      logs.push(String(evalArithmetic(m[2], vars)));
+    });
+    return logs;
+  }
+
   var api = {
     PREF_CATEGORIES: PREF_CATEGORIES,
     prefDefaults: prefDefaults, mergePrefs: mergePrefs,
+    sanitizeImportedPrefs: sanitizeImportedPrefs, SENSITIVE_PREF_KEYS: SENSITIVE_PREF_KEYS,
     prefCategoriesWithSettings: prefCategoriesWithSettings,
     macroVariables: macroVariables, expandMacroVars: expandMacroVars,
     ACTION_TYPES: ACTION_TYPES, actionType: actionType,
@@ -615,7 +716,9 @@
     tokenizeContent: tokenizeContent, parseVectorPaths: parseVectorPaths,
     rewriteVectorShapes: rewriteVectorShapes, regenerateShape: regenerateShape,
     buildContentTree: buildContentTree,
-    hexToRgbArr: hexToRgbArr, rgbArrToHex: rgbArrToHex
+    hexToRgbArr: hexToRgbArr, rgbArrToHex: rgbArrToHex,
+    evalArithmetic: evalArithmetic, evalDocScript: evalDocScript,
+    PASSWORD_POLICIES: PASSWORD_POLICIES, validatePasswordPolicy: validatePasswordPolicy
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.V8Core = api;

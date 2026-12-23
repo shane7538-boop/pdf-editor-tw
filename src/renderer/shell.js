@@ -335,8 +335,7 @@
         } else if (b) b.status('這份文件沒有檔案路徑（新建/拖放開啟）');
       } else if (btn.dataset.ctx === 'saveAs') {
         tab.click();
-        const saveBtn = $('#quick-access [data-act="save"]');
-        if (saveBtn) saveBtn.click();
+        if (window.AppBridge.actions.saveAs) window.AppBridge.actions.saveAs();
       }
     }));
   });

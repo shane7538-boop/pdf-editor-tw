@@ -113,6 +113,7 @@ async function switchDoc(i) {
   $('#welcome').hidden = true; $('#viewer').hidden = false;
   renderDocTabs(); buildFormPanel(); buildAnnotList(); renderOutline(); buildAttachPanel();
   refreshAll(); updateProps();
+  if (fitMode) refitIfFitMode(); // 換文件後維持符合寬度/頁面，避免舊倍率裁切
   status('已切換到 ' + d.name);
 }
 function renderDocTabs() {
@@ -227,8 +228,21 @@ async function openDocument(name, bytes, path, newTab) {
       await switchDoc(docs.length - 1 >= 0 ? docs.indexOf(d) : 0);
     }
     if (path) addRecent(name, path);
-    fitWidth();
-    requestAnimationFrame(() => requestAnimationFrame(() => { if (fitMode === 'width') fitWidth(); }));
+    // #9 偏好接線：預設檢視模式 + 預設縮放（0=符合寬度）
+    const prefs = store.prefs || {};
+    if (prefs.defaultView === 'two' && pages.length > 1 && viewMode !== 'two') {
+      viewMode = 'two'; syncViewButtons();
+    } else if (prefs.defaultView === 'single' && viewMode !== 'single') {
+      viewMode = 'single'; syncViewButtons();
+    }
+    if (prefs.defaultZoom > 0) setScale(Math.max(0.1, prefs.defaultZoom / 100));
+    else {
+      fitWidth();
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (fitMode === 'width') fitWidth(); }));
+    }
+    if (prefs.defaultView === 'scroll' && window.ScrollMode && !window.ScrollMode.active)
+      window.ScrollMode.enter();
+    if (prefs.showRulers && !rulersOn) actions.rulers();
     status('已開啟 ' + name + '（' + src.pageCount + ' 頁）');
   } catch (err) {
     console.error(err);
@@ -351,6 +365,8 @@ async function renderPage() {
   }
   $('#search-layer').style.width = cssW + 'px';
   $('#search-layer').style.height = cssH + 'px';
+  const fl = $('#form-layer');
+  if (fl) { fl.style.width = cssW + 'px'; fl.style.height = cssH + 'px'; }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cssW, cssH);
@@ -381,6 +397,7 @@ async function renderPage() {
   if (selection && selection.page === current) highlightRects(selection.rects, 'sel-box');
   else if (lastHighlight && lastHighlight.page === current) highlightRects(lastHighlight.rects, lastHighlight.cls);
   drawOverlay();
+  renderFormLayer();
   if (window.UxLayer) window.UxLayer.drawHandles();
   $$('.thumb').forEach((t, i) => t.classList.toggle('current', i === current));
   if (viewMode !== 'single') renderSecondPage();
@@ -683,6 +700,49 @@ function bindAltOverlay() {
     else if (r.w >= 4 && r.h >= 4)
       await altCreateAnn(d.idx, d.tool, { rect: r });
     drawAltOverlay();
+  });
+}
+/* 右頁註解預覽（#13 部分）：雙頁/分割右頁也要看得到註解，不再是空白頁。
+   座標以未旋轉頁面為準；旋轉頁用近似換算。 */
+function drawSecondPageAnns(pg, vs, cssW, cssH, dpr) {
+  const c = $('#overlay2');
+  if (!c) return;
+  c.width = cssW * dpr; c.height = cssH * dpr;
+  c.style.width = cssW + 'px'; c.style.height = cssH + 'px';
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  const k = scale, H = vs.baseH;
+  const X = x => x * k, Y = y => (H - y) * k;
+  (pg.anns || []).forEach(a => {
+    ctx.save();
+    ctx.globalAlpha = a.opacity == null ? 0.9 : a.opacity;
+    ctx.strokeStyle = a.color || '#d32f2f';
+    ctx.fillStyle = a.color || '#ffeb3b';
+    ctx.lineWidth = Math.max(1, (a.lineWidth || 2) * k);
+    if (a.type === 'highlight' && a.rects) {
+      a.rects.forEach(r => ctx.fillRect(X(r.x), Y(r.y + r.h), r.w * k, r.h * k));
+    } else if (['rect', 'ellipse', 'cloud'].includes(a.type) && a.w) {
+      if (a.type === 'ellipse') { ctx.beginPath(); ctx.ellipse(X(a.x + a.w / 2), Y(a.y + a.h / 2), a.w * k / 2, a.h * k / 2, 0, 0, 7); ctx.stroke(); }
+      else ctx.strokeRect(X(a.x), Y(a.y + a.h), a.w * k, a.h * k);
+    } else if (['line', 'arrow', 'freehand', 'polyline', 'polygon'].includes(a.type) && a.points && a.points.length > 1) {
+      ctx.beginPath();
+      a.points.forEach((pt, i) => i ? ctx.lineTo(X(pt[0]), Y(pt[1])) : ctx.moveTo(X(pt[0]), Y(pt[1])));
+      if (a.type === 'polygon') ctx.closePath();
+      ctx.stroke();
+    } else if (['text', 'typewriter', 'textblock', 'cover'].includes(a.type) && a.text) {
+      ctx.fillStyle = a.color || '#000';
+      ctx.font = ((a.size || 14) * k) + 'px "Noto Sans TC", sans-serif';
+      String(a.text).split('\n').forEach((line, li) =>
+        ctx.fillText(line, X(a.x), Y((a.yTop != null ? a.yTop : a.y + (a.h || 0)) - (a.size || 14) - li * (a.size || 14) * 1.3)));
+    } else if (a.type === 'note') {
+      ctx.fillStyle = '#f9a825';
+      ctx.fillRect(X(a.x), Y(a.y + 24), 24 * k, 24 * k);
+    } else if (a.w && a.h && a.x != null && a.y != null) {
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(X(a.x), Y(a.y + a.h), a.w * k, a.h * k);
+    }
+    ctx.restore();
   });
 }
 function loadImage(dataUrl) {
@@ -1388,6 +1448,72 @@ function allFieldDefs() {
     if (a.type === 'formfield') defs.push({ ...a, page: pi, isNew: true });
   }));
   return defs;
+}
+/* #8 表單原地填寫：既有 AcroForm 欄位在頁面上產生對齊 widget 的輸入控件，
+   與側欄表單面板共用 formValues，存檔走既有匯出路徑。僅選取工具時可互動，
+   其他工具讓 overlay 接收拖曳。 */
+function renderFormLayer() {
+  const layer = $('#form-layer');
+  if (!layer) return;
+  layer.innerHTML = '';
+  layer.style.pointerEvents = 'none'; // 控件個別開啟，避免空層擋住註解拖曳
+  if (!pages.length) return;
+  const pg = curPage();
+  const src = sources[pg.src];
+  if (!src || !src.fields) return;
+  src.fields.forEach(f => {
+    (f.widgets || []).forEach((w, wi) => {
+      if (w.pageIndex !== pg.srcIndex) return;
+      if (f.type === 'signature' || f.type === 'button') return;
+      const [x1, y1] = pdfToView(w.x, w.y + w.h);
+      const [x2, y2] = pdfToView(w.x + w.w, w.y);
+      const left = Math.min(x1, x2), top = Math.min(y1, y2);
+      const width = Math.max(14, Math.abs(x2 - x1)), height = Math.max(14, Math.abs(y2 - y1));
+      let input;
+      const curVal = formValues[pg.src] && f.name in formValues[pg.src]
+        ? formValues[pg.src][f.name] : f.value;
+      if (f.type === 'checkbox') {
+        input = document.createElement('input');
+        input.type = 'checkbox'; input.checked = !!curVal;
+      } else if (f.type === 'radiogroup') {
+        input = document.createElement('input');
+        input.type = 'radio'; input.name = 'form-radio-' + pg.src + '-' + f.name;
+        input.checked = curVal === (f.options || [])[wi];
+      } else if ((f.type === 'dropdown' || f.type === 'optionlist') && f.options && f.options.length) {
+        input = document.createElement('select');
+        f.options.forEach(o => {
+          const op = document.createElement('option');
+          op.value = o; op.textContent = o; input.appendChild(op);
+        });
+        input.value = curVal || '';
+      } else {
+        input = document.createElement(f.multiline ? 'textarea' : 'input');
+        if (!f.multiline) input.type = 'text';
+        input.value = curVal || '';
+        if (f.maxLength) input.maxLength = f.maxLength;
+      }
+      input.className = 'form-widget';
+      input.style.pointerEvents = tool === 'select' ? 'auto' : 'none';
+      input.dataset.field = f.name;
+      input.title = f.name + (f.required ? '（必填）' : '');
+      input.disabled = !!f.readOnly;
+      input.style.left = left + 'px'; input.style.top = top + 'px';
+      input.style.width = width + 'px'; input.style.height = height + 'px';
+      input.style.fontSize = Math.max(10, Math.min(16, height * 0.62)) + 'px';
+      ['pointerdown', 'mousedown', 'click', 'dblclick'].forEach(ev =>
+        input.addEventListener(ev, e => e.stopPropagation()));
+      input.addEventListener('change', () => {
+        pushHistory();
+        formValues[pg.src] = formValues[pg.src] || {};
+        if (f.type === 'checkbox') formValues[pg.src][f.name] = input.checked;
+        else if (f.type === 'radiogroup') formValues[pg.src][f.name] = (f.options || [])[wi];
+        else formValues[pg.src][f.name] = input.value;
+        buildFormPanel();
+        status('表單欄位「' + f.name + '」已填寫，存檔時寫入');
+      });
+      layer.appendChild(input);
+    });
+  });
 }
 function buildFormPanel() {
   const box = $('#side-form');
@@ -2150,8 +2276,19 @@ function bindOverlay() {
         break;
       }
       case 'note': {
-        const text = await textModal('加入便利貼', '輸入備註內容');
-        if (text) addAnn({ type: 'note', text, x: px, y: py - 100, w: 175, h: 100, size: 12, color: '#d9b310' });
+        const okNote = await showModal('加入便利貼（富文字）',
+          '<textarea id="note-text" placeholder="輸入備註內容"></textarea>' +
+          '<div class="row"><label>粗體</label><input id="note-bold" type="checkbox"></div>' +
+          '<div class="row"><label>斜體</label><input id="note-italic" type="checkbox"></div>' +
+          '<div class="row"><label>文字顏色</label><input id="note-color" type="color" value="#333333"></div>' +
+          '<div class="row"><label>字級</label><input id="note-size" type="number" value="12" min="6" max="72"></div>');
+        if (okNote && $('#note-text').value.trim()) {
+          const rtSize = Math.max(6, Math.min(72, parseInt($('#note-size').value, 10) || 12));
+          addAnn({ type: 'note', text: $('#note-text').value, x: px, y: py - 100, w: 175, h: 100,
+            size: rtSize, color: '#d9b310',
+            richText: { bold: $('#note-bold').checked, italic: $('#note-italic').checked,
+              color: $('#note-color').value, size: rtSize } });
+        }
         break;
       }
       case 'callout':
@@ -2433,7 +2570,7 @@ async function goPage(i) {
 /* ---------- 縮放（v3.1 重做：錨點不跳、滾輪預覽防閃爍/競態） ----------
    Ctrl+滾輪：先以 CSS transform 以滑鼠位置為原點即時預覽，停手 120ms 後
    才真正重渲染，並補捲軸/留白讓滑鼠下的內容停在原位置（比照參考編輯器）。 */
-function clampScale(s) { return Math.max(0.2, Math.min(6, s)); }
+function clampScale(s) { return Math.max(0.05, Math.min(6, s)); }
 function resetZoomPadding() {
   zoomPadL = 0; zoomPadT = 0;
   const v = $('#viewer');
@@ -2589,6 +2726,11 @@ function fitWidth() {
   renderPage();
   wrap.scrollLeft = 0; wrap.scrollTop = 0;
   if (viewMode === 'split') { $('#viewer').scrollLeft = 0; $('#viewer').scrollTop = 0; }
+}
+function secondViewSize() {
+  if (viewMode === 'single') return null;
+  const idx = viewMode === 'two' ? current + 1 : splitPage;
+  return idx >= 0 && idx < pages.length ? pageViewSize(pages[idx]) : null;
 }
 function fitPage() {
   if (!pages.length) return;
@@ -2794,6 +2936,19 @@ const TOOL_LABEL = { select: '選取工具', editannot: '編輯註解工具（�
   fieldText: '建立文字欄位（拖曳）', fieldCheck: '建立勾選框（拖曳）', fieldDropdown: '建立下拉選單（拖曳）',
   fieldRadio: '建立單選鈕（拖曳）', fieldButton: '建立按鈕（拖曳）', fieldList: '建立清單方塊（拖曳）', fieldSignature: '建立簽名欄位（拖曳）',
   proofInsert: '校對：插入文字（點插入位置）', proofReplace: '校對：取代文字（拖曳框選原文）', proofDelete: '校對：刪除文字（拖曳框選）', proofCorrect: '校對：修正文字（拖曳框選）', freehighlight: '自由螢光（自由拖曳塗抹）' };
+function syncToolHighlight(t) {
+  // 同一 tool 在同一面板有多顆按鈕（如選取工具/編輯註解工具/選擇）時，
+  // 每個面板只亮第一顆，避免同時高亮（#15）；split-item 不參與高亮。
+  const litPanels = new Set();
+  $$('.tool').forEach(b => {
+    let on = b.dataset.tool === t && !b.classList.contains('split-item');
+    if (on) {
+      const panel = b.closest('.panel') || b.parentElement;
+      if (litPanels.has(panel)) on = false; else litPanels.add(panel);
+    }
+    b.classList.toggle('active', on);
+  });
+}
 function setTool(t) {
   tool = t;
   polyPoints = null; draftAnn = null;
@@ -2818,10 +2973,17 @@ function setTool(t) {
   status('工具：' + label);
   const tl = $('#tool-label');
   if (tl) { tl.textContent = '工具：' + label; tl.dataset.tool = t; }
+  if (typeof renderFormLayer === 'function') renderFormLayer();
+  if (t === 'highlight' && $('#opt-color').value === '#d32f2f')
+    $('#opt-color').value = (store.prefs && store.prefs.highlightColor) || '#ffee58';
   drawOverlay();
 }
-function deleteSelected() {
+async function deleteSelected() {
   if (!pages.length || (selectedId == null && !multiSel.size)) { status('請先用「選取」點選一個註解'); return; }
+  if (store.prefs && store.prefs.confirmDelete) {
+    const okDel = await showModal('刪除註解', '<p>確定刪除選取的註解？</p>');
+    if (!okDel) return;
+  }
   pushHistory();
   const ids = multiSel.size ? multiSel : new Set([selectedId]);
   pages.forEach(pg => { pg.anns = pg.anns.filter(a => !ids.has(a.id)); });
@@ -2868,6 +3030,11 @@ async function saveAs(onlyIndices, defaultName, extraOpts, transform) {
     let bytes = await buildOutput(onlyIndices, extraOpts);
     if (transform) bytes = await transform(bytes);
     const saved = await window.api.savePdf(bytes, defaultName || defaultSaveName());
+    if (saved && !onlyIndices && sources[0] && /[\\/]/.test(String(saved))) {
+      // 另存後更新原路徑，後續 Ctrl+S 存到新位置（#7）
+      sources[0].path = String(saved);
+      sources[0].name = String(saved).split(/[\\/]/).pop();
+    }
     status(saved ? '已儲存：' + saved : '已取消儲存');
     return saved;
   } catch (err) {
@@ -3171,7 +3338,12 @@ async function createFromText() {
 const actions = {
   open: () => openFlow(false),
   openTab: () => openFlow(true),
-  save: () => saveAs(null),
+  // #7：Ctrl+S 原地儲存（無原路徑時另存），Ctrl+Shift+S 另存新檔
+  save: () => {
+    if (sources[0] && sources[0].path && actions.v8SaveOverwrite) return actions.v8SaveOverwrite();
+    return saveAs(null);
+  },
+  saveAs: () => saveAs(null),
   saveOptimized: async () => {
     if (!needDoc()) return;
     const normal = await buildOutput(null);
@@ -3274,6 +3446,64 @@ const actions = {
     activeDoc = -1;
     await switchDoc(docs.length - 1);
     status('作品集已建立，按「另存新檔」儲存');
+  },
+  portfolioPrint: async () => {
+    if (!needDoc()) return;
+    const atts = (extras.attachments || []).filter(a => /\.pdf$/i.test(a.name));
+    if (!atts.length) { status('目前文件沒有 PDF 附件可列印（作品集列印需 PDF 附件）'); return; }
+    const ok = await showModal('作品集列印',
+      '<p class="hint">將封面頁與 ' + atts.length + ' 份 PDF 附件合併成一份列印用 PDF 另存；非 PDF 附件不會納入。</p>');
+    if (!ok) return;
+    await saveAs(null, defaultSaveName('-作品集列印'), null, async bytes => {
+      const out = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+      for (const a of atts) {
+        const src = await PDFLib.PDFDocument.load(a.bytes, { ignoreEncryption: true });
+        const copied = await out.copyPages(src, src.getPageIndices());
+        copied.forEach(pg => out.addPage(pg));
+      }
+      return out.save();
+    });
+  },
+  initialView: async () => {
+    if (!needDoc()) return;
+    const ok = await showModal('文件初始檢視（ViewerPreferences）',
+      '<div class="row"><label>開啟頁面</label><input id="iv-page" type="number" value="1" min="1" max="' + pages.length + '"></div>' +
+      '<div class="row"><label>開啟縮放</label><select id="iv-zoom"><option value="">預設</option><option value="fit">符合頁面</option><option value="fitWidth">符合寬度</option><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option></select></div>' +
+      '<div class="row"><label>頁面模式</label><select id="iv-pagemode"><option value="UseNone">僅頁面</option><option value="UseOutlines">書籤窗格</option><option value="UseThumbs">縮圖窗格</option><option value="UseAttachments">附件窗格</option><option value="FullScreen">全螢幕</option></select></div>' +
+      '<div class="row"><label>頁面配置</label><select id="iv-layout"><option value="SinglePage">單頁</option><option value="OneColumn">連續捲動</option><option value="TwoPageLeft">雙頁（左起）</option><option value="TwoPageRight">雙頁（右起）</option></select></div>' +
+      '<div class="row"><label>隱藏工具列</label><input id="iv-ht" type="checkbox"></div>' +
+      '<div class="row"><label>隱藏選單列</label><input id="iv-hm" type="checkbox"></div>' +
+      '<div class="row"><label>視窗置中</label><input id="iv-center" type="checkbox"></div>' +
+      '<div class="row"><label>以文件標題顯示</label><input id="iv-title" type="checkbox" checked></div>' +
+      '<p class="hint">另存新檔時寫入 PDF catalog（ViewerPreferences/PageMode/PageLayout/OpenAction）。</p>');
+    if (!ok) return;
+    const zoomRaw = $('#iv-zoom').value;
+    const prefs = { openPage: parseInt($('#iv-page').value, 10) || 1,
+      zoom: zoomRaw === '' ? undefined : (isNaN(Number(zoomRaw)) ? zoomRaw : Number(zoomRaw)),
+      PageMode: $('#iv-pagemode').value, PageLayout: $('#iv-layout').value,
+      HideToolbar: $('#iv-ht').checked, HideMenubar: $('#iv-hm').checked,
+      CenterWindow: $('#iv-center').checked, DisplayDocTitle: $('#iv-title').checked };
+    await saveAs(null, defaultSaveName('-初始檢視'), null,
+      bytes => window.Core3.setViewerPreferences({ PDFLib, bytes, prefs }));
+  },
+  articleThreads: async () => {
+    if (!needDoc()) return;
+    let existing = [];
+    try { existing = await window.Core3.parseArticleThreads({ PDFLib, bytes: await buildOutput(null) }); } catch (e) { /* ignore */ }
+    const list = existing.length
+      ? existing.map((t, i) => (i + 1) + '. ' + esc(t.title || '（無標題）') + '（' + t.beads.length + ' 個段落）').join('<br>')
+      : '（目前文件沒有文章串）';
+    const ok = await showModal('文章串（Threads）',
+      '<p class="hint">' + list + '</p>' +
+      '<div class="row"><label>新文章串標題</label><input id="at-title" type="text" placeholder="留空只查看"></div>' +
+      '<p class="hint">建立時依頁序把每一頁串成一個閱讀段落（bead），另存新檔寫入 /Threads。</p>', '建立並另存');
+    if (!ok || !$('#at-title').value.trim()) return;
+    const title = $('#at-title').value.trim();
+    await saveAs(null, defaultSaveName('-文章串'), null, async bytes => {
+      const r = await window.Core3.addArticleThreads({ PDFLib, bytes,
+        threads: [{ title, author: store.prefs.author || '' }] });
+      return r.bytes;
+    });
   },
 
   /* 首頁 */
@@ -4068,7 +4298,10 @@ Object.assign(actions, {
   /* 保護 */
   encrypt: async () => {
     if (!needDoc()) return;
+    const polOpts = window.V8Core.PASSWORD_POLICIES.map(p =>
+      '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('');
     const ok = await showModal('密碼加密另存（AES-256）',
+      '<div class="row"><label>密碼政策範本</label><select id="enc-policy">' + polOpts + '</select></div>' +
       '<div class="row"><label>開啟密碼</label><input id="enc-user" type="password"></div>' +
       '<div class="row"><label>權限密碼</label><input id="enc-owner" type="password" placeholder="留空同開啟密碼"></div>' +
       '<div class="row"><label>允許列印</label><input id="enc-print" type="checkbox" checked></div>' +
@@ -4079,6 +4312,8 @@ Object.assign(actions, {
     if (!ok) return;
     const userPassword = $('#enc-user').value;
     if (!userPassword) { status('請輸入開啟密碼'); return; }
+    const polCheck = window.V8Core.validatePasswordPolicy(userPassword, $('#enc-policy').value);
+    if (!polCheck.ok) { status('密碼不符合「' + polCheck.policy.name + '」：' + polCheck.errors.join('、')); return; }
     await saveAs(null, defaultSaveName('-加密'), null, bytes => window.api.encryptPdf(bytes, {
       userPassword, ownerPassword: $('#enc-owner').value || userPassword,
       permissions: { print: $('#enc-print').checked, modify: $('#enc-modify').checked,
@@ -4427,12 +4662,14 @@ Object.assign(actions, {
     const ok = await showModal('加入條碼/QR Code',
       '<div class="row"><label>格式</label><select id="bc-format">' +
       '<option value="qr">QR Code</option><option value="code128">Code 128</option>' +
-      '<option value="ean13">EAN-13</option></select></div>' +
+      '<option value="ean13">EAN-13</option><option value="ean8">EAN-8</option>' +
+      '<option value="upca">UPC-A</option><option value="code39">Code 39</option>' +
+      '<option value="itf">ITF (2 of 5)</option></select></div>' +
       '<div class="row"><label>內容</label><input id="bc-text" type="text" placeholder="網址、文字或數字"></div>' +
       '<div class="row"><label>寬度 mm</label><input id="bc-w" type="number" value="40" min="10" max="180"></div>' +
       '<div class="row"><label>高度 mm</label><input id="bc-h" type="number" value="40" min="10" max="180"></div>' +
       '<div class="row"><label><input id="bc-show" type="checkbox" checked> 顯示文字（線性條碼）</label></div>' +
-      '<p class="hint">EAN-13 輸入 12 位數字會自動算檢查碼；Code 128 限 ASCII。加入後可拖曳移動、拉角縮放。</p>');
+      '<p class="hint">EAN-13/8、UPC-A 輸入少一位數字會自動算檢查碼；Code 128 限 ASCII；Code 39 限大寫英數與 - . $ / + %；ITF 限數字。加入後可拖曳移動、拉角縮放。</p>');
     if (!ok) return;
     const format = $('#bc-format').value;
     const text = $('#bc-text').value.trim();
@@ -4443,7 +4680,7 @@ Object.assign(actions, {
     const w = Math.max(28, (parseFloat($('#bc-w').value) || 40) * 72 / 25.4);
     const h = Math.max(28, (parseFloat($('#bc-h').value) || 40) * 72 / 25.4);
     const vs = pageViewSize(curPage());
-    addAnn({ type: 'barcode', format, text,
+    addAnn({ type: 'barcode', format, text: (encBc && encBc.text) || text,
       modules: encBc && encBc.kind === 'linear' ? encBc.modules : undefined,
       x: Math.max(20, (vs.baseW - w) / 2), y: Math.max(20, (vs.baseH - h) / 2),
       w, h, showText: $('#bc-show').checked });
@@ -4496,12 +4733,9 @@ Object.assign(actions, {
       '<textarea id="js-code" rows="6">console.log("頁數：" + doc.numPages);</textarea>' +
       '<div id="js-out" class="hint"></div>', '執行');
     if (!ok) return;
-    const logs = [];
     const docApi = { numPages: pages.length, page: current + 1, title: metadata.title };
-    const appApi = { alert: m => logs.push(String(m)) };
     try {
-      const fn = new Function('doc', 'app', 'console', '"use strict";' + $('#js-code').value);
-      fn(docApi, appApi, { log: (...a) => logs.push(a.join(' ')) });
+      const logs = window.V8Core.evalDocScript($('#js-code').value, docApi);
       await showModal('執行結果', '<p>' + esc(logs.join('\n') || '（無輸出）') + '</p>');
     } catch (err) {
       await showModal('執行錯誤', '<p>' + esc(err.message) + '</p>');
@@ -4515,7 +4749,7 @@ Object.assign(actions, {
     const expr = $('#calc-expr').value;
     if (!/^[0-9+\-*/().\s%]+$/.test(expr)) { status('算式只能包含數字和 + - * / ( )'); return; }
     try {
-      const val = Function('"use strict";return (' + expr + ')')();
+      const val = window.V8Core.evalArithmetic(expr);
       await showModal('計算結果', '<p style="font-size:22px">' + esc(expr) + ' = ' + esc(String(val)) + '</p>');
     } catch (err) { status('計算錯誤：' + err.message); }
   },
@@ -4531,7 +4765,7 @@ Object.assign(actions, {
     status('偏好設定已儲存');
   },
   about: async () => {
-    await showModal('關於繁中 PDF 編輯器 v8',
+    await showModal('關於繁中 PDF 編輯器 v11',
       '<p>原創開發的離線 PDF 編輯器，繁體中文介面。</p>' +
       '<p class="hint">完整功能對照表請看 ZIP 裡的「功能對照表.txt」，逐項標示已完成／部分完成／未完成。' +
       'OCR 使用開源 Tesseract（繁中+英文），準確率可能低於商業引擎。AI 助理依需求不做。</p>');
@@ -4654,7 +4888,7 @@ function bindUI() {
     if ((e.ctrlKey || e.metaKey) && !typing) {
       const k = e.key.toLowerCase();
       if (k === 'o') { e.preventDefault(); openFlow(false); }
-      else if (k === 's') { e.preventDefault(); actions.save(); }
+      else if (k === 's') { e.preventDefault(); if (e.shiftKey) actions.saveAs(); else actions.save(); }
       else if (k === 'f') { e.preventDefault(); showSide('search'); $('#search-input').focus(); }
       else if (k === 'z') { e.preventDefault(); undo(); }
       else if (k === 'y') { e.preventDefault(); redo(); }
@@ -4722,6 +4956,7 @@ async function init() {
     store.dict = store.dict || [];
   } catch (e) { /* ignore */ }
   if (store.prefs.dark) document.body.classList.add('dark');
+  syncToolHighlight(tool);
   refreshStampOptions();
   renderRecent();
   status('請開啟一份 PDF，或把 PDF 拖進視窗');
@@ -4741,7 +4976,7 @@ window.AppBridge = {
   get metadata() { return metadata; }, get formValues() { return formValues; },
   get store() { return store; }, get scale() { return scale; },
   get docs() { return docs; }, get activeDoc() { return activeDoc; },
-  status, showModal, needDoc, goPage, setScale, buildOutput, saveAs,
+  status, showModal, needDoc, goPage, setScale, buildOutput, saveAs, fitWidth, fitPage,
   openDocument, pushHistory, buildAnnotList, buildFormPanel, renderPage,
   drawOverlay, esc, escapeAttr, defaultSaveName,
   getFontBytes: async () => { if (!fontBytes) fontBytes = await window.api.readFont(); return fontBytes; },

@@ -237,13 +237,13 @@
             const f = await window.api.openImage();
             if (!f) return;
             B.pushHistory();
-            a.dataUrl = 'data:' + (f.mime || 'image/png') + ';base64,' + f.base64;
+            a.dataUrl = f.dataUrl; // openImage 回傳 dataUrl（舊寫法用不存在的 f.base64/f.mime）
             B.drawOverlay();
           } },
         { label: '擷取/另存圖片…', fn: async () => {
             if (!a.dataUrl) { B.status('此圖片無可擷取資料'); return; }
             const bytes = Uint8Array.from(atob(a.dataUrl.split(',')[1]), c => c.charCodeAt(0));
-            await window.api.saveFile('擷取圖片.png', Array.from(bytes), [{ name: 'PNG', extensions: ['png'] }]);
+            await window.api.saveFile(bytes, '擷取圖片.png'); // saveFile(bytes, defaultName)
           } },
         { label: '裁切（縮小顯示範圍）', fn: () => { B.pushHistory(); a.w *= 0.8; a.h *= 0.8; B.drawOverlay(); drawHandles(); B.status('已裁切顯示範圍，可用控制點再調整'); } });
     }
@@ -392,7 +392,7 @@
     if (e.button !== 0) return;
     if (e.target.id !== 'overlay') return;
     if (B.tool === 'hand') {
-      panDrag = { x: e.clientX, y: e.clientY, sl: $('#viewer').scrollLeft, st: $('#viewer').scrollTop };
+      panDrag = { x: e.clientX, y: e.clientY, sl: $('#viewer-wrap').scrollLeft, st: $('#viewer-wrap').scrollTop };
       $('#overlay').style.cursor = 'grabbing';
       e.preventDefault(); e.stopPropagation();
       return;
@@ -427,8 +427,8 @@
   }, true);
   document.addEventListener('pointermove', e => {
     if (panDrag) {
-      $('#viewer').scrollLeft = panDrag.sl - (e.clientX - panDrag.x);
-      $('#viewer').scrollTop = panDrag.st - (e.clientY - panDrag.y);
+      $('#viewer-wrap').scrollLeft = panDrag.sl - (e.clientX - panDrag.x);
+      $('#viewer-wrap').scrollTop = panDrag.st - (e.clientY - panDrag.y);
     }
     if (objDrag) {
       if (!objDrag.started) {

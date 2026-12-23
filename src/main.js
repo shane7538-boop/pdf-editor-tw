@@ -7,14 +7,20 @@ let win = null;
 function createWindow() {
   win = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1024, minHeight: 640,
-    title: '繁中 PDF 編輯器 v10',
+    title: '繁中 PDF 編輯器 v11',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   });
+  // 主視窗只載入本機介面：攔截導航與新視窗，避免遠端頁繼承 preload 權限
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://')) e.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 /* v3 命令列：--merge/--watermark/--pagenumbers/--rotate/--macro/--convert 直接執行後結束；
@@ -148,13 +154,18 @@ ipcMain.handle('email-document', async (_e, opts) => {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, safe.endsWith('.pdf') ? safe : safe + '.pdf');
   fs.writeFileSync(file, Buffer.from(opts.bytes || []));
-  if (opts.mailto) await shell.openExternal(String(opts.mailto));
+  if (opts.mailto && /^mailto:/i.test(String(opts.mailto))) await shell.openExternal(String(opts.mailto));
   shell.showItemInFolder(file);
   return file;
 });
 ipcMain.handle('read-font', async () =>
   new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'assets', 'NotoSansTC-Regular.otf'))));
-ipcMain.handle('open-external', async (_e, url) => { await shell.openExternal(url); return true; });
+ipcMain.handle('open-external', async (_e, url) => {
+  // 只允許 http/https/mailto，避免惡意 PDF 連結喚起本機 protocol handler
+  if (!/^(https?|mailto):/i.test(String(url || ''))) throw new Error('不允許開啟此連結類型');
+  await shell.openExternal(String(url));
+  return true;
+});
 ipcMain.handle('clipboard-write-text', async (_e, text) => { clipboard.writeText(String(text || '')); return true; });
 ipcMain.handle('clipboard-write-image', async (_e, dataUrl) => {
   clipboard.writeImage(nativeImage.createFromDataURL(dataUrl));
@@ -171,7 +182,8 @@ ipcMain.handle('store-set', async (_e, data) => {
   return merged;
 });
 ipcMain.handle('url-to-pdf', async (_e, url) => {
-  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+  if (!/^https?:\/\//i.test(String(url || ''))) throw new Error('只支援 http/https 網址');
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   try {
     await w.loadURL(url);
     await new Promise(r => setTimeout(r, 1200));
@@ -239,16 +251,30 @@ function rustRequest(req) {
           let i;
           while ((i = rustBuf.indexOf('\n')) >= 0) {
             const line = rustBuf.slice(0, i); rustBuf = rustBuf.slice(i + 1);
-            const cb = rustQueue.shift();
-            if (cb) { try { cb(JSON.parse(line)); } catch (e) { cb(null); } }
+            const entry = rustQueue.shift();
+            if (entry) { try { entry.cb(JSON.parse(line)); } catch (e) { entry.cb(null); } }
           }
         });
-        rustProc.on('error', () => { rustProc = null; rustQueue.splice(0).forEach(cb => cb(null)); });
-        rustProc.on('exit', () => { rustProc = null; rustQueue.splice(0).forEach(cb => cb(null)); });
+        rustProc.on('error', () => { rustProc = null; rustQueue.splice(0).forEach(en => en.cb(null)); });
+        rustProc.on('exit', () => { rustProc = null; rustQueue.splice(0).forEach(en => en.cb(null)); });
       }
-      const timer = setTimeout(() => resolve(null), 3000);
-      rustQueue.push(v => { clearTimeout(timer); resolve(v); });
-      rustProc.stdin.write(JSON.stringify(req) + '\n');
+      const entry = { cb: null, timer: null };
+      entry.timer = setTimeout(() => {
+        // 逾時要把回呼移出佇列，否則下一筆回應會被吃掉、之後整體錯位
+        const i = rustQueue.indexOf(entry);
+        if (i >= 0) rustQueue.splice(i, 1);
+        resolve(null);
+      }, 3000);
+      entry.cb = v => { clearTimeout(entry.timer); resolve(v); };
+      rustQueue.push(entry);
+      rustProc.stdin.write(JSON.stringify(req) + '\n', err => {
+        if (err) {
+          const i = rustQueue.indexOf(entry);
+          if (i >= 0) rustQueue.splice(i, 1);
+          clearTimeout(entry.timer);
+          resolve(null);
+        }
+      });
     } catch (e) { resolve(null); }
   });
 }
@@ -279,7 +305,8 @@ ipcMain.handle('app-version', async () => app.getVersion());
 ipcMain.handle('read-icc', async () =>
   new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'assets', 'sRGB.icc'))));
 ipcMain.handle('check-update', async (_e, url) => {
-  // 僅在使用者按「檢查更新」時連網，讀取使用者自訂的 JSON 網址
+  // 僅在使用者按「檢查更新」時連網，讀取使用者自訂的 JSON 網址（限 http/https）
+  if (!/^https?:\/\//i.test(String(url || ''))) throw new Error('更新網址只支援 http/https');
   const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error('更新伺服器回應 ' + res.status);
   return res.json();
@@ -397,10 +424,15 @@ function modelDirOf(opts) {
 function sendModelProgress(p) {
   if (win && !win.isDestroyed()) win.webContents.send('model-download-progress', p);
 }
-ipcMain.handle('model-search', async (_e, opts) =>
-  require('./model-manager.js').hfSearch(opts || {}));
-ipcMain.handle('model-files', async (_e, opts) =>
-  require('./model-manager.js').hfFiles(opts || {}));
+// IPC 層不接受 renderer 指定 apiBase，避免 HF token 被送往任意 host
+ipcMain.handle('model-search', async (_e, opts) => {
+  opts = Object.assign({}, opts); delete opts.apiBase;
+  return require('./model-manager.js').hfSearch(opts);
+});
+ipcMain.handle('model-files', async (_e, opts) => {
+  opts = Object.assign({}, opts); delete opts.apiBase;
+  return require('./model-manager.js').hfFiles(opts);
+});
 ipcMain.handle('model-download', async (_e, opts) => {
   opts = opts || {};
   const MM = require('./model-manager.js');

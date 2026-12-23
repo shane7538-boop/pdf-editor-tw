@@ -42,6 +42,94 @@
     bits += '101';
     return { modules: bits.split('').map(Number), text: digits };
   }
+
+  function ean8Modules(text) {
+    var digits = String(text).replace(/\D/g, '');
+    if (digits.length === 7) {
+      var sum = 0;
+      for (var i = 0; i < 7; i++) sum += (+digits[i]) * (i % 2 ? 1 : 3);
+      digits += String((10 - (sum % 10)) % 10);
+    }
+    if (digits.length !== 8) throw new Error('EAN-8 需要 7 或 8 位數字');
+    var bits = '101';
+    for (var a = 0; a < 4; a++) bits += EAN_L[+digits[a]];
+    bits += '01010';
+    for (var b = 4; b < 8; b++) bits += EAN_R[+digits[b]];
+    bits += '101';
+    return { modules: bits.split('').map(Number), text: digits };
+  }
+  function upcaModules(text) {
+    var digits = String(text).replace(/\D/g, '');
+    if (digits.length === 11) {
+      var sum = 0;
+      for (var i = 0; i < 11; i++) sum += (+digits[i]) * (i % 2 ? 1 : 3);
+      digits += String((10 - (sum % 10)) % 10);
+    }
+    if (digits.length !== 12) throw new Error('UPC-A 需要 11 或 12 位數字');
+    // UPC-A 圖樣等同前置 0 的 EAN-13
+    return { modules: ean13Modules('0' + digits).modules, text: digits };
+  }
+  /* Code 39（ISO/IEC 16388）：5 條+4 空、3 寬元素，寬=2 模組。
+     兩寬條以 1,2,4,7,0 二五碼編號，寬空位置分四組；$ / + % 為三寬空。 */
+  var C39_BARS = {1:'WnnnW',2:'nWnnW',3:'WWnnn',4:'nnWnW',5:'WnWnn',
+    6:'nWWnn',7:'nnnWW',8:'WnnWn',9:'nWnWn',10:'nnWWn'};
+  function code39Pattern(ch) {
+    var punct = { '$': 3, '/': 2, '+': 1, '%': 0 }; // 窄空位置
+    if (ch in punct) {
+      var els = [];
+      for (var i = 0; i < 9; i++)
+        els.push(i % 2 === 0 ? 'n' : ((i - 1) / 2 === punct[ch] ? 'n' : 'W'));
+      return els.join('');
+    }
+    var num, wideSpace;
+    if (ch >= '0' && ch <= '9') { num = ch === '0' ? 10 : +ch; wideSpace = 1; }
+    else if (ch >= 'A' && ch <= 'J') { num = ch.charCodeAt(0) - 64; wideSpace = 2; }
+    else if (ch >= 'K' && ch <= 'T') { num = ch.charCodeAt(0) - 74; wideSpace = 3; }
+    else {
+      var tail = 'UVWXYZ-. *';
+      var idx = tail.indexOf(ch);
+      if (idx < 0) throw new Error('Code 39 不支援字元：' + ch + '（僅大寫英數與 - . $ / + % 空格）');
+      num = idx + 1; wideSpace = 0;
+    }
+    var bars = C39_BARS[num], out = '';
+    for (var b = 0; b < 5; b++) {
+      out += bars[b];
+      if (b < 4) out += b === wideSpace ? 'W' : 'n';
+    }
+    return out;
+  }
+  function code39Modules(text) {
+    var data = String(text).toUpperCase();
+    if (!data) throw new Error('Code 39 內容不可空白');
+    var modules = [];
+    ('*' + data + '*').split('').forEach(function (ch, ci) {
+      if (ci > 0) modules.push(0); // 字間窄空
+      code39Pattern(ch).split('').forEach(function (el, ei) {
+        var bit = ei % 2 === 0 ? 1 : 0, w = el === 'W' ? 2 : 1;
+        for (var k = 0; k < w; k++) modules.push(bit);
+      });
+    });
+    return { modules: modules, text: data };
+  }
+  /* ITF（Interleaved 2 of 5）：成對數字交錯，條=第一位、空=第二位。 */
+  var ITF_PATTERNS = ['nnWWn','WnnnW','nWnnW','WWnnn','nnWnW',
+    'WnWnn','nWWnn','nnnWW','WnnWn','nWnWn'];
+  function itfModules(text) {
+    var digits = String(text).replace(/\D/g, '');
+    if (!digits) throw new Error('ITF 需要數字內容');
+    if (digits.length % 2) digits = '0' + digits;
+    var modules = [1, 0, 1, 0]; // 起始
+    for (var i = 0; i < digits.length; i += 2) {
+      var bars = ITF_PATTERNS[+digits[i]], spaces = ITF_PATTERNS[+digits[i + 1]];
+      for (var e = 0; e < 5; e++) {
+        var bw = bars[e] === 'W' ? 2 : 1, sw = spaces[e] === 'W' ? 2 : 1, k;
+        for (k = 0; k < bw; k++) modules.push(1);
+        for (k = 0; k < sw; k++) modules.push(0);
+      }
+    }
+    modules.push(1, 1, 0, 1); // 結束：寬條、窄空、窄條
+    return { modules: modules, text: digits };
+  }
   function qrMatrix(text) {
     var qrFactory = null;
     if (typeof module !== 'undefined' && module.exports) {
@@ -73,13 +161,19 @@
   /* 回傳 {kind:'qr', rows} 或 {kind:'linear', modules, text} */
   function encode(format, text) {
     if (format === 'qr') return { kind: 'qr', rows: qrMatrix(text), text: String(text) };
-    if (format === 'ean13') {
-      var e = ean13Modules(text);
+    if (format === 'code128')
+      return { kind: 'linear', modules: code128Modules(String(text)), text: String(text) };
+    var linear = { ean13: ean13Modules, ean8: ean8Modules, upca: upcaModules,
+      code39: code39Modules, itf: itfModules }[format];
+    if (linear) {
+      var e = linear(text);
       return { kind: 'linear', modules: e.modules, text: e.text };
     }
-    return { kind: 'linear', modules: code128Modules(String(text)), text: String(text) };
+    throw new Error('不支援的條碼格式：' + format);
   }
-  var api = { encode: encode, code128Modules: code128Modules, ean13Modules: ean13Modules, qrMatrix: qrMatrix };
+  var api = { encode: encode, code128Modules: code128Modules, ean13Modules: ean13Modules,
+    ean8Modules: ean8Modules, upcaModules: upcaModules, code39Modules: code39Modules,
+    itfModules: itfModules, qrMatrix: qrMatrix };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.BarcodeCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

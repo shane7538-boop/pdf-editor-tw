@@ -70,7 +70,8 @@
   /* ================= 自訂快捷鍵 ================= */
   var SHORTCUT_COMMANDS = [
     { id: 'open', label: '開啟檔案', def: 'Ctrl+O' },
-    { id: 'save', label: '另存新檔', def: 'Ctrl+S' },
+    { id: 'save', label: '原地儲存', def: 'Ctrl+S' },
+    { id: 'saveAs', label: '另存新檔', def: 'Ctrl+Shift+S' },
     { id: 'print', label: '列印', def: 'Ctrl+P' },
     { id: 'undo', label: '復原', def: 'Ctrl+Z' },
     { id: 'redo', label: '重做', def: 'Ctrl+Y' },

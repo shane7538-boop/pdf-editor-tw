@@ -13,7 +13,7 @@ function prefs() {
 async function savePrefs() {
   await window.api.storeSet({ prefs: B.store.prefs });
 }
-function applyPrefs() {
+function applyPrefs(startup) {
   const p = prefs();
   document.body.classList.toggle('dark', !!p.dark);
   const setVal = (id, v) => { const el = $(id); if (el && v != null) el.value = v; };
@@ -28,6 +28,7 @@ function applyPrefs() {
   setChk('#opt-flatten', p.flattenOnSave);
   if (p.accentColor) document.documentElement.style.setProperty('--accent', p.accentColor);
   if (window.RibbonDisplay) window.RibbonDisplay.apply(p);
+  if (startup && p.ribbonCollapsed) document.body.classList.add('ribbon-collapsed');
   if (Array.isArray(B.store.recent) && p.recentCount > 0)
     B.store.recent = B.store.recent.slice(0, p.recentCount);
   return p;
@@ -95,7 +96,7 @@ async function openPrefs() {
   const exp = $('#v8-prefs-export');
   if (exp) exp.addEventListener('click', async () => {
     const exportPrefs = readForm();
-    delete exportPrefs.llmApiKey; delete exportPrefs.hfToken; /* 金鑰/token 不進匯出檔 */
+    V8.SENSITIVE_PREF_KEYS.forEach(k => delete exportPrefs[k]); /* 金鑰/token/本機路徑不進匯出檔 */
     const data = JSON.stringify({ app: 'pdf-editor-tw', kind: 'settings', version: 10,
       prefs: exportPrefs }, null, 2);
     const saved = await window.api.saveFile(new TextEncoder().encode(data), 'pdf-editor-tw-設定.json');
@@ -108,7 +109,7 @@ async function openPrefs() {
     if (!files.length) return;
     try {
       const obj = JSON.parse(new TextDecoder().decode(files[0].bytes));
-      B.store.prefs = V8.mergePrefs(obj.prefs || obj);
+      B.store.prefs = V8.sanitizeImportedPrefs(obj.prefs || obj, B.store.prefs);
       await savePrefs(); applyPrefs();
       B.status('設定已匯入並套用，重新開啟偏好設定查看');
     } catch (e) { B.status('設定匯入失敗：' + e.message); }
@@ -185,12 +186,8 @@ async function runActionOnCurrent(action) {
       '<p>' + esc(V8.expandMacroVars(step.options.message || '', {
         author: p.author, page: B.current + 1, total: B.pages.length })) + '</p>'),
     javascript: async (step) => {
-      const logs = [];
       const docApi = { numPages: B.pages.length, page: B.current + 1, title: B.metadata.title };
-      const appApi = { alert: m => logs.push(String(m)) };
-      const fn = new Function('doc', 'app', 'console',
-        '"use strict";' + (step.options.code || ''));
-      fn(docApi, appApi, { log: (...a) => logs.push(a.join(' ')) });
+      const logs = V8.evalDocScript(step.options.code || '', docApi);
       if (logs.length) B.status('動作 JS：' + logs.join('；'));
     },
     resetForm: async () => { if (B.actions.resetForm) await B.actions.resetForm(); },
@@ -572,8 +569,8 @@ async function saveOverwrite() {
   if (!B.needDoc()) return;
   const src = B.sources[0];
   if (!src || !src.path) {
-    B.status('這份文件不是從檔案開啟（無原路徑），請用另存新檔');
-    return;
+    B.status('這份文件不是從檔案開啟（無原路徑），改用另存新檔');
+    return B.saveAs(null);
   }
   const p = prefs();
   const ok = await B.showModal('原地覆寫儲存',
@@ -586,7 +583,7 @@ async function saveOverwrite() {
     B.status('產生 PDF 中…');
     const bytes = await B.buildOutput();
     const r = await window.api.saveOverwrite(src.path, bytes, !!p.backupOnOverwrite);
-    src.bytes = bytes;
+    // 不把 src.bytes 換成烘焙結果：anns/formValues 仍在，換了下次存檔會重複套用（#7）
     B.status('已覆寫儲存：' + r.path + (r.backup ? '（備份：' + r.backup + '）' : ''));
   } catch (e) {
     B.status('覆寫儲存失敗（原檔未動）：' + e.message);
@@ -657,6 +654,8 @@ async function addSpecialField(kind) {
       '<div class="row"><label>欄位名稱</label><input id="v8-bf-name" type="text" value="條碼欄位"></div>' +
       '<div class="row"><label>格式</label><select id="v8-bf-fmt">' +
       '<option value="code128">Code 128</option><option value="ean13">EAN-13</option>' +
+      '<option value="ean8">EAN-8</option><option value="upca">UPC-A</option>' +
+      '<option value="code39">Code 39</option><option value="itf">ITF (2 of 5)</option>' +
       '<option value="qr">QR Code</option></select></div>' +
       '<div class="row"><label>欄位值</label><input id="v8-bf-val" type="text" value="ABC123456"></div>' +
       '<p class="hint">建立真 AcroForm 文字欄位並把條碼外觀繪入頁面；值變更後需重新產生外觀。</p>',
@@ -704,7 +703,7 @@ document.querySelectorAll('#side-tabs button[data-side="content"]').forEach(btn 
   });
 });
 /* 啟動套用偏好（等 app init 讀完 store） */
-setTimeout(() => { try { applyPrefs(); } catch (e) { /* ignore */ } }, 800);
+setTimeout(() => { try { applyPrefs(true); } catch (e) { /* ignore */ } }, 800);
 
 /* ---------- v8 功能區按鈕注入 ---------- */
 function injectV8Buttons() {
@@ -730,16 +729,11 @@ function injectV8Buttons() {
     ['v8ImageField', '圖片欄位', '新增圖片表單欄位', 'i-image']
   ]);
   mkGroup('share', '儲存', [
-    ['v8SaveOverwrite', '覆寫儲存', '原地覆寫原檔案（自動備份，Ctrl+Shift+S）', 'i-save']
+    ['v8SaveOverwrite', '覆寫儲存', '原地覆寫原檔案（自動備份，Ctrl+S）', 'i-save']
   ]);
 }
 injectV8Buttons();
-document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
-    e.preventDefault();
-    saveOverwrite().catch(err => B.status('覆寫儲存失敗：' + err.message));
-  }
-});
+/* Ctrl+S/Ctrl+Shift+S 統一由 app.js 處理（#7，避免雙重觸發） */
 
 window.V8Layer = { actions: v8actions, applyPrefs, buildContentTreePane, openPrefs,
   openActionWizard, runActionBatch, transformBytes };

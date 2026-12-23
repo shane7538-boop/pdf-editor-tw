@@ -6,8 +6,8 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const TEST_PDF = path.join(process.env.HOME, 'workspace/proactivity/PDF編輯器-v3-測試檔.pdf');
-const MANUAL_PDF = path.join(process.env.HOME, 'workspace/your_files/Skydio-X2D-操作手冊-繁體中文-原版排版版.pdf');
+const TEST_PDF = process.env.TEST_PDF || path.join(__dirname, 'fixtures', 'sample.pdf');
+const MANUAL_PDF = process.env.MANUAL_PDF || '';
 const REPORT_ONLY = process.env.UI_REPORT_ONLY === '1';
 app.commandLine.appendSwitch('no-sandbox');
 app.disableHardwareAcceleration();
@@ -408,13 +408,18 @@ app.whenReady().then(async () => {
     await ev(`document.querySelector('#btn-scroll').click()`);
     await sleep(1200);
     const scrollLabel0 = await ev(`document.querySelector('#scroll-zoom-label') ? document.querySelector('#scroll-zoom-label').textContent : ''`);
-    const svPt = await ev(`(() => { const r = document.querySelector('#scroll-view').getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + 300 }; })()`);
-    wc.sendInputEvent({ type: 'mouseWheel', x: Math.round(svPt.x), y: Math.round(svPt.y), deltaY: 120, modifiers: ['control'] });
+    const svPt = await ev(`(() => { const w = document.querySelector('#viewer-wrap').getBoundingClientRect();
+      return { x: w.left + w.width / 2, y: w.top + Math.min(300, w.height / 2) }; })()`);
+    wc.sendInputEvent({ type: 'mouseMove', x: Math.round(svPt.x), y: Math.round(svPt.y) });
+    await sleep(100);
+    wc.sendInputEvent({ type: 'mouseWheel', x: Math.round(svPt.x), y: Math.round(svPt.y), deltaY: 240, canScroll: true, modifiers: ['control'] });
     await sleep(800);
     const scrollLabel1 = await ev(`document.querySelector('#scroll-zoom-label') ? document.querySelector('#scroll-zoom-label').textContent : ''`);
+    const svTarget = await ev('(() => { const el = document.elementFromPoint(' +
+      Math.round(svPt.x) + ', ' + Math.round(svPt.y) + ');' +
+      " return el ? el.tagName + '#' + el.id + '.' + el.className : 'none'; })()");
     check('連續捲動 Ctrl+滾輪縮放', scrollLabel0 && scrollLabel1 && scrollLabel1 !== scrollLabel0,
-      scrollLabel0 + ' -> ' + scrollLabel1);
+      scrollLabel0 + ' -> ' + scrollLabel1 + ' target=' + svTarget + ' pt=' + JSON.stringify(svPt));
     await ev(`document.querySelector('#btn-scroll').click()`);
     await sleep(600);
 

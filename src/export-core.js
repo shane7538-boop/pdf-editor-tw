@@ -278,10 +278,34 @@
         }
         break;
       }
-      case 'note':
+      case 'note': {
         page.drawRectangle({ x: ann.x, y: ann.y, width: ann.w, height: ann.h, color: hexToRgb(PDFLib, ann.bg || '#fff59d'), borderColor: PDFLib.rgb(0.85, 0.7, 0.1), borderWidth: 1, opacity: op });
         drawTextBlock(page, font, PDFLib, ann.text, ann.x + 6, ann.y + ann.h - 4, ann.size || 12, '#333333', ann.w - 12);
+        // #2 富文字：另寫 FreeText 註解的 /RC（XHTML）與 /DA，閱讀器可編輯
+        if (ann.richText) {
+          var rt = ann.richText;
+          var escXml = function (t) { return String(t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); };
+          var style = 'font-family:Helvetica;font-size:' + (rt.size || ann.size || 12) + 'pt;color:' + (rt.color || '#333333');
+          var inner = escXml(ann.text).replace(/\n/g, '<br/>');
+          if (rt.bold) inner = '<b>' + inner + '</b>';
+          if (rt.italic) inner = '<i>' + inner + '</i>';
+          var rc = '<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:APIVersion="Acrobat:8.0.0" xfa:spec="2.0.2"><p dir="ltr"><span style="' + style + '">' + inner + '</span></p></body>';
+          var c = hexToRgb(PDFLib, rt.color || '#333333');
+          var dict = doc.context.obj({
+            Type: 'Annot', Subtype: 'FreeText',
+            Rect: [ann.x, ann.y, ann.x + ann.w, ann.y + ann.h],
+            Contents: PDFLib.PDFHexString.fromText(ann.text || ''),
+            RC: PDFLib.PDFHexString.fromText(rc),
+            DA: PDFLib.PDFString.of('/Helv ' + (rt.size || ann.size || 12) + ' Tf ' + c.red + ' ' + c.green + ' ' + c.blue + ' rg'),
+            F: 4
+          });
+          var ref = doc.context.register(dict);
+          var annots = page.node.lookup(PDFLib.PDFName.of('Annots'));
+          if (annots && annots.push) annots.push(ref);
+          else page.node.set(PDFLib.PDFName.of('Annots'), doc.context.obj([ref]));
+        }
         break;
+      }
       case 'callout': {
         var tp = ann.points && ann.points[0];
         if (tp) page.drawLine({ start: { x: tp[0], y: tp[1] }, end: { x: ann.x, y: ann.y + ann.h / 2 }, thickness: lw, color: color, opacity: op });
@@ -501,7 +525,14 @@
         } catch (e) { /* ignore */ }
         var options = [];
         try { if (field.getOptions) options = field.getOptions(); } catch (e) { /* ignore */ }
-        fields.push({ name: field.getName(), type: type, value: value, options: options, widgets: widgets });
+        var readOnly = false, required = false, multiline = false, maxLength = 0;
+        try { readOnly = !!(field.isReadOnly && field.isReadOnly()); } catch (e) { /* ignore */ }
+        try { required = !!(field.isRequired && field.isRequired()); } catch (e) { /* ignore */ }
+        try { multiline = !!(field.isMultiline && field.isMultiline()); } catch (e) { /* ignore */ }
+        try { maxLength = (field.getMaxLength && field.getMaxLength()) || 0; } catch (e) { /* ignore */ }
+        fields.push({ name: field.getName(), type: type, value: value, options: options,
+          widgets: widgets, readOnly: readOnly, required: required,
+          multiline: multiline, maxLength: maxLength });
       });
     } catch (e) { /* 無表單 */ }
     return fields;

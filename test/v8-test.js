@@ -41,7 +41,7 @@ function pageContent(doc, pageIdx) {
   check('偏好設定項 >= 60', totalSettings >= 60, String(totalSettings));
   const merged = V8.mergePrefs({ author: 'wang', dark: true, unknownOld: 1 });
   check('偏好合併保留舊值', merged.author === 'wang' && merged.dark === true && merged.unknownOld === 1);
-  check('偏好合併補預設', merged.defaultZoom === 125 && merged.backupOnOverwrite === true);
+  check('偏好合併補預設', merged.defaultZoom === 0 /* 0=符合寬度 (#9 接線後預設) */ && merged.backupOnOverwrite === true);
   check('偏好空類別誠實標記',
     V8.PREF_CATEGORIES.filter(c => !c.settings.length).every(c => !!c.note));
 

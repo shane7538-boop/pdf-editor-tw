@@ -19,8 +19,9 @@ function ok(cond, name) { assert(cond, name); passed++; console.log('ok -', name
   ok(V9.isBindableCombo('Ctrl+Shift+E') && !V9.isBindableCombo('E'), '可指派判斷');
   const conflict = V9.findShortcutConflict({ save: 'Ctrl+P' }, 'print', 'Ctrl+P');
   ok(conflict === 'save', '衝突偵測');
-  const resolved = V9.resolveShortcuts({ save: 'Ctrl+Shift+S' });
-  ok(resolved.map.save === 'Ctrl+Shift+S' && resolved.byCombo['Ctrl+Shift+S'] === 'save', '自訂對照');
+  const resolved = V9.resolveShortcuts({ save: 'Ctrl+Alt+S' });
+  ok(resolved.map.save === 'Ctrl+Alt+S' && resolved.byCombo['Ctrl+Alt+S'] === 'save', '自訂對照');
+  ok(V9.resolveShortcuts({}).map.saveAs === 'Ctrl+Shift+S', '#7 另存預設 Ctrl+Shift+S');
   ok(resolved.conflicts.length === 0, '無衝突');
 
   /* Email */

@@ -1034,6 +1034,133 @@
     return blocks.sort(function (a, b) { return b.top - a.top || a.x - b.x; });
   }
 
+  /* ---------- #1 文件初始檢視 / ViewerPreferences ---------- */
+  var PAGE_MODES = ['UseNone','UseOutlines','UseThumbs','FullScreen','UseOC','UseAttachments'];
+  var PAGE_LAYOUTS = ['SinglePage','OneColumn','TwoColumnLeft','TwoColumnRight','TwoPageLeft','TwoPageRight'];
+  async function setViewerPreferences(opts) {
+    var PDFLib = opts.PDFLib, v = opts.prefs || {};
+    var doc = await PDFLib.PDFDocument.load(opts.bytes, { ignoreEncryption: true });
+    var vp = {};
+    ['HideToolbar','HideMenubar','HideWindowUI','FitWindow','CenterWindow','DisplayDocTitle']
+      .forEach(function (k) { if (v[k] !== undefined) vp[k] = !!v[k]; });
+    if (v.NonFullScreenPageMode && PAGE_MODES.indexOf(v.NonFullScreenPageMode) >= 0)
+      vp.NonFullScreenPageMode = v.NonFullScreenPageMode;
+    if (v.Direction === 'L2R' || v.Direction === 'R2L') vp.Direction = v.Direction;
+    if (v.PrintScaling === 'None' || v.PrintScaling === 'AppDefault')
+      vp.PrintScaling = v.PrintScaling;
+    doc.catalog.set(PDFLib.PDFName.of('ViewerPreferences'),
+      doc.context.register(doc.context.obj(vp)));
+    if (v.PageMode && PAGE_MODES.indexOf(v.PageMode) >= 0)
+      doc.catalog.set(PDFLib.PDFName.of('PageMode'), PDFLib.PDFName.of(v.PageMode));
+    if (v.PageLayout && PAGE_LAYOUTS.indexOf(v.PageLayout) >= 0)
+      doc.catalog.set(PDFLib.PDFName.of('PageLayout'), PDFLib.PDFName.of(v.PageLayout));
+    var openPage = Math.max(0, Math.min(doc.getPageCount() - 1, (v.openPage || 1) - 1));
+    var dest;
+    if (v.zoom === 'fit') dest = [doc.getPage(openPage).ref, 'Fit'];
+    else if (v.zoom === 'fitWidth') dest = [doc.getPage(openPage).ref, 'FitH', null];
+    else if (v.zoom > 0) dest = [doc.getPage(openPage).ref, 'XYZ', null, null, v.zoom / 100];
+    if (dest) doc.catalog.set(PDFLib.PDFName.of('OpenAction'),
+      doc.context.obj(dest.map(function (d) {
+        return typeof d === 'string' ? PDFLib.PDFName.of(d) : d;
+      })));
+    return doc.save();
+  }
+  async function getViewerPreferences(opts) {
+    var PDFLib = opts.PDFLib;
+    var doc = await PDFLib.PDFDocument.load(opts.bytes, { ignoreEncryption: true });
+    var out = {};
+    var vpRef = doc.catalog.get(PDFLib.PDFName.of('ViewerPreferences'));
+    if (vpRef) {
+      var vp = doc.context.lookup(vpRef);
+      ['HideToolbar','HideMenubar','HideWindowUI','FitWindow','CenterWindow','DisplayDocTitle']
+        .forEach(function (k) { var x = vp.get(PDFLib.PDFName.of(k));
+          out[k] = !!(x && x.asBoolean && x.asBoolean()); });
+      ['NonFullScreenPageMode','Direction','PrintScaling'].forEach(function (k) {
+        var x = vp.get(PDFLib.PDFName.of(k));
+        out[k] = x ? doc.context.lookup(x).decodeText() : '';
+      });
+    }
+    ['PageMode','PageLayout'].forEach(function (k) {
+      var x = doc.catalog.get(PDFLib.PDFName.of(k));
+      out[k] = x ? doc.context.lookup(x).decodeText() : '';
+    });
+    return out;
+  }
+
+  /* ---------- #4 文章串（Article Threads, /Threads） ---------- */
+  async function addArticleThreads(opts) {
+    var PDFLib = opts.PDFLib;
+    var doc = await PDFLib.PDFDocument.load(opts.bytes, { ignoreEncryption: true });
+    var ctx = doc.context, threadRefs = [];
+    (opts.threads || []).forEach(function (th) {
+      var beads = (th.beads && th.beads.length) ? th.beads
+        : doc.getPages().map(function (pg, i) {
+            var sz = pg.getSize();
+            return { page: i, rect: [36, 36, sz.width - 36, sz.height - 36] };
+          });
+      var beadRefs = beads.map(function () { return ctx.nextRef(); });
+      var threadRef = ctx.nextRef();
+      beads.forEach(function (b, i) {
+        var page = doc.getPage(Math.max(0, Math.min(doc.getPageCount() - 1, b.page || 0)));
+        var bead = ctx.obj({
+          T: threadRef, P: page.ref,
+          R: b.rect || [36, 36, 559, 806],
+          N: beadRefs[(i + 1) % beadRefs.length],
+          V: beadRefs[(i - 1 + beadRefs.length) % beadRefs.length]
+        });
+        ctx.assign(beadRefs[i], bead);
+        var existing = page.node.get(PDFLib.PDFName.of('B'));
+        var arr = existing ? ctx.lookup(existing) : null;
+        if (arr && arr.push) arr.push(beadRefs[i]);
+        else page.node.set(PDFLib.PDFName.of('B'), ctx.obj([beadRefs[i]]));
+      });
+      var info = { Title: PDFLib.PDFHexString.fromText(th.title || '文章串') };
+      if (th.author) info.Author = PDFLib.PDFHexString.fromText(th.author);
+      if (th.subject) info.Subject = PDFLib.PDFHexString.fromText(th.subject);
+      ctx.assign(threadRef, ctx.obj({ F: beadRefs[0], I: ctx.obj(info) }));
+      threadRefs.push(threadRef);
+    });
+    doc.catalog.set(PDFLib.PDFName.of('Threads'), ctx.obj(threadRefs));
+    return { bytes: await doc.save(), threads: threadRefs.length };
+  }
+  async function parseArticleThreads(opts) {
+    var PDFLib = opts.PDFLib;
+    var doc = await PDFLib.PDFDocument.load(opts.bytes, { ignoreEncryption: true });
+    var ctx = doc.context, out = [];
+    var threadsRef = doc.catalog.get(PDFLib.PDFName.of('Threads'));
+    if (!threadsRef) return out;
+    var arr = ctx.lookup(threadsRef);
+    if (!arr || !arr.asArray) return out;
+    arr.asArray().forEach(function (tRef) {
+      var t = ctx.lookup(tRef);
+      if (!t || !t.get) return;
+      var info = t.get(PDFLib.PDFName.of('I'));
+      var infoDict = info ? ctx.lookup(info) : null;
+      function txt(k) { var v = infoDict && infoDict.get(PDFLib.PDFName.of(k));
+        return v ? ctx.lookup(v).decodeText() : ''; }
+      var beads = [], seen = {}, cur = t.get(PDFLib.PDFName.of('F')), guard = 0;
+      while (cur && guard++ < 10000) {
+        var key = String(cur);
+        if (seen[key]) break;
+        seen[key] = true;
+        var bead = ctx.lookup(cur);
+        if (!bead || !bead.get) break;
+        var pRef = bead.get(PDFLib.PDFName.of('P'));
+        var pageIdx = doc.getPages().findIndex(function (pg) {
+          return String(pg.ref) === String(pRef); });
+        var rRef = bead.get(PDFLib.PDFName.of('R'));
+        var rArr = rRef ? ctx.lookup(rRef) : null;
+        beads.push({ page: pageIdx,
+          rect: rArr && rArr.asArray ? rArr.asArray().map(function (n) {
+            return ctx.lookup(n).asNumber(); }) : [] });
+        cur = bead.get(PDFLib.PDFName.of('N'));
+      }
+      out.push({ title: txt('Title'), author: txt('Author'),
+        subject: txt('Subject'), beads: beads });
+    });
+    return out;
+  }
+
   var api = {
     esc: esc, compareVersions: compareVersions, evaluateUpdate: evaluateUpdate,
     computeScrollLayout: computeScrollLayout, visibleRange: visibleRange,
@@ -1046,6 +1173,8 @@
     extractEmbeddedFile: extractEmbeddedFile,
     accessibilityCheck: accessibilityCheck, fixAccessibility: fixAccessibility,
     addCommentThreads: addCommentThreads, parseCommentThreads: parseCommentThreads,
+    setViewerPreferences: setViewerPreferences, getViewerPreferences: getViewerPreferences,
+    addArticleThreads: addArticleThreads, parseArticleThreads: parseArticleThreads,
     formDataToFdf: formDataToFdf, parseFdf: parseFdf,
     setTabOrder: setTabOrder, getTabOrder: getTabOrder,
     buildSubmitData: buildSubmitData, addSubmitButton: addSubmitButton,

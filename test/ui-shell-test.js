@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const TEST_PDF = path.join(process.env.HOME, 'workspace/proactivity/PDF編輯器-v3-測試檔.pdf');
+const TEST_PDF = process.env.TEST_PDF || path.join(__dirname, 'fixtures', 'sample.pdf');
 const REPORT_ONLY = process.env.UI_REPORT_ONLY === '1';
 app.commandLine.appendSwitch('no-sandbox');
 app.disableHardwareAcceleration();
@@ -155,7 +155,7 @@ app.whenReady().then(async () => {
     })()`);
     const missingActs = V32_ACTS.filter(a => !inv.acts.includes(a));
     const missingTools = V32_TOOLS.filter(t => !inv.tools.includes(t));
-    check('按鈕盤點 data-act 全保留+v5 條碼+v6 25 項+v7 批次填入+v8 6 項+v9 7 項+v10 AI 8 項', missingActs.length === 0 && inv.acts.length >= 192 && inv.acts.includes('twoPageCover') && inv.acts.includes('splitOrient') && inv.acts.includes('barcode') && inv.acts.includes('v6BmFromHeadings') && inv.acts.includes('v8ActionWizard') && inv.acts.includes('v8SaveOverwrite') && inv.acts.includes('v9Email') && inv.acts.includes('v9Icc') && inv.acts.includes('v9Shortcuts') && inv.acts.includes('v10SummarizeDoc') && inv.acts.includes('v10TranslateSelection') && inv.acts.includes('v10AiTest'),
+    check('按鈕盤點 data-act 全保留+v5 條碼+v6 25 項+v7 批次填入+v8 6 項+v9 7 項+v10 AI 8 項', missingActs.length === 0 && inv.acts.length >= 192 && inv.acts.includes('twoPageCover') && inv.acts.includes('splitOrient') && inv.acts.includes('barcode') && inv.acts.includes('v6BmFromHeadings') && inv.acts.includes('v8ActionWizard') && inv.acts.includes('v8SaveOverwrite') && inv.acts.includes('v9Email') && inv.acts.includes('v9Icc') && inv.acts.includes('v9Shortcuts') && inv.acts.includes('v10SummarizeDoc') && inv.acts.includes('v10TranslateSelection') && inv.acts.includes('v10AiTest') && inv.acts.includes('imageEditor') && inv.acts.includes('initialView') && inv.acts.includes('articleThreads') && inv.acts.includes('portfolioPrint'),
       'unique=' + inv.acts.length + ' buttons=' + inv.actBtns + ' missing=' + missingActs.join(','));
     check('按鈕盤點 data-tool 全保留+v7 清單/簽名欄位+v9 校對/自由螢光', missingTools.length === 0 && inv.tools.length >= 45 && inv.tools.includes('editannot') && inv.tools.includes('proofInsert') && inv.tools.includes('freehighlight'),
       'unique=' + inv.tools.length + ' buttons=' + inv.toolBtns + ' missing=' + missingTools.join(','));

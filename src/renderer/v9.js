@@ -46,10 +46,16 @@ addGroup('review', '窗格',
 addGroup('share', '寄送',
   '<div class="rb-col">' +
   rbBtn('v9Email', 'i-email', '寄送 Email', '以系統郵件程式寄送目前文件') +
+  rbBtn('portfolioPrint', 'i-print', '作品集列印', '封面＋PDF 附件合併成列印用 PDF') +
   '</div>');
 addGroup('convert', '色彩',
   '<div class="rb-col">' +
   rbBtn('v9Icc', 'i-palette', 'ICC 色彩管理', 'ICC 設定檔/輸出意圖管理') +
+  '</div>');
+addGroup('view', '初始檢視',
+  '<div class="rb-col">' +
+  rbBtn('initialView', 'i-present', '初始檢視', '文件開啟頁面/縮放/窗格（ViewerPreferences）') +
+  rbBtn('articleThreads', 'i-threads', '文章串', '檢視/建立文章串（Threads）') +
   '</div>');
 addGroup('help', '自訂',
   '<div class="rb-col">' +
@@ -298,6 +304,7 @@ async function shortcutsDialog() {
 const SHORTCUT_RUN = {
   open: () => B.actions.open && B.actions.open(),
   save: () => B.actions.save && B.actions.save(),
+  saveAs: () => B.actions.saveAs && B.actions.saveAs(),
   print: () => B.actions.print && B.actions.print(),
   undo: () => B.actions.undo && B.actions.undo(),
   redo: () => B.actions.redo && B.actions.redo(),

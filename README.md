@@ -48,9 +48,10 @@ v10 新增：AI 分頁 LLM 總結/翻譯（OpenAI 相容 API＋本機 Ollama 雙
 npm install          # 安裝相依套件
 node scripts/fetch-llama-server.js # 取得內建 llama.cpp（vendor/，repo 不含二進位）
 npm start            # 啟動 Electron 開發版
-npm test             # Node 核心測試（642 項）
+node scripts/download-assets.js  # 下載字型與 sRGB ICC（未隨 repo 附帶，測試/執行必要）
+npm test             # Node 核心測試（v12 642 項 + barcode/issues-core 32 項）
 npm run test:ui      # UI 模擬真實輸入測試（縮放/選字，需 Electron；Linux 加 xvfb-run）
-npm run build:win    # 打包 Windows x64 ZIP（輸出 dist/）
+npm run build:win    # 打包 Windows x64 ZIP（輸出 dist/；需先以 rust-core/build.sh 產生 rust-core/dist/pdf-editor-rust-core.exe）
 ```
 
 UI 測試可選環境變數：`TEST_PDF`（測試用 PDF 路徑）、`MANUAL_PDF`（大型真實文件，選配）、`UI_DPR=1.5`（模擬高 DPI）。
@@ -76,4 +77,4 @@ MIT，見 [LICENSE](LICENSE)。第三方套件授權見 [NOTICE.md](NOTICE.md)�
 介面版面與操作方式的設計，僅為相容性與使用者習慣考量（interoperability）。
 本軟體以「現況」提供，不附任何擔保；重要文件請先備份再編輯。
 
-> 注意：字型檔（assets/NotoSansTC-Regular.otf）未隨 repo 附帶，clone 後請先執行 `node scripts/download-assets.js` 下載（Noto Sans TC，OFL 授權）。
+> 注意：字型（assets/NotoSansTC-Regular.otf，Noto Sans TC，OFL 授權）與 ICC（assets/sRGB.icc，ICC sRGB2014）未隨 repo 附帶，clone 後請先執行 `node scripts/download-assets.js` 下載（ICC 附 SHA-256 驗證）。AI 本機模型需外部 llama-server 或 Ollama，尚未內建打包（見 issue #18）。

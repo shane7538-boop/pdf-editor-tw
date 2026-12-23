@@ -68,7 +68,12 @@
       if (!cfg.apiBaseUrl) return '尚未填 API base URL。請到「偏好設定 → AI / LLM」填寫（例如 https://api.openai.com/v1）。';
       if (!/^https?:\/\//i.test(cfg.apiBaseUrl)) return 'API base URL 格式不對，需以 http:// 或 https:// 開頭。';
       if (!cfg.apiModel) return '尚未填 API 模型名。請到「偏好設定 → AI / LLM」填寫服務商提供的模型名稱。';
-      if (!cfg.apiKey && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(cfg.apiBaseUrl))
+      var host = '';
+      try { host = new URL(cfg.apiBaseUrl).hostname.toLowerCase(); } catch (e) { /* 格式已驗 */ }
+      var loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+      if (cfg.apiKey && /^http:\/\//i.test(cfg.apiBaseUrl) && !loopback)
+        return 'API 金鑰不可經明文 HTTP 傳送到非本機端點，請改用 https://。';
+      if (!cfg.apiKey && !loopback)
         return '尚未填 API 金鑰。請到「偏好設定 → AI / LLM」填寫（金鑰只存本機設定檔）。';
     } else {
       if (!cfg.ollamaUrl) return '尚未填本機 Ollama 端點網址（預設 http://localhost:11434）。';

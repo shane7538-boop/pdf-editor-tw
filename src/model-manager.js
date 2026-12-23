@@ -448,11 +448,10 @@ async function downloadModel(opts) {
   }
 }
 
-function buildLlamaArgs(modelPath, port, extraArgs) {
-  const args = ['--model', String(modelPath), '--host', '127.0.0.1',
+function buildLlamaArgs(modelPath, port) {
+  /* 不接受 renderer 傳入的 extraArgs，避免任意命令列參數注入 */
+  return ['--model', String(modelPath), '--host', '127.0.0.1',
     '--port', String(parseInt(port, 10) || LLAMA_DEFAULT_PORT)];
-  if (Array.isArray(extraArgs)) args.push(...extraArgs.map(String));
-  return args;
 }
 function cancelledError(id) {
   const err = new Error('下載已取消（.part 檔保留，下次下載會自動續傳）。');
@@ -497,6 +496,9 @@ function detectLlamaServer(opts) {
   opts = opts || {};
   const exists = opts.existsSync || fs.existsSync;
   if (opts.explicitPath) {
+    // 只接受 llama-server 執行檔，避免匯入設定/惡意 IPC 啟動任意程式
+    if (!/^llama-server(\.exe)?$/i.test(path.basename(String(opts.explicitPath))))
+      return { found: false, path: opts.explicitPath, source: '使用者指定（檔名不是 llama-server）' };
     return exists(opts.explicitPath)
       ? { found: true, path: opts.explicitPath, source: '使用者指定' }
       : { found: false, path: opts.explicitPath, source: '使用者指定（檔案不存在）' };
@@ -905,7 +907,7 @@ function createInferenceManager(deps) {
   }
 
   /* start({kind:'llama', modelPath, serverPath, bundledDir, port,
-       strictPort, extraArgs, healthTimeoutMs})
+       strictPort, healthTimeoutMs})
      port 省略/0/'auto' = 自動選空閒埠；給定 port 被佔用時自動改埠
      （strictPort=true 才報錯）。實際埠回在 status.port / llmPrefs。
      start({kind:'ollama', ollamaModel, ollamaUrl, onProgress})
@@ -951,7 +953,7 @@ function createInferenceManager(deps) {
         port = await findFreePort(0);
         continue;
       }
-      const args = buildLlamaArgs(modelPath, port, opts.extraArgs);
+      const args = buildLlamaArgs(modelPath, port);
       childLogTail = '';
       let exited = null;
       /* cwd 設在 server 目錄：同目錄 DLL 與 ggml-cpu-* backend 載入最穩 */

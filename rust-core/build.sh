@@ -19,3 +19,8 @@ RUSTFLAGS="-L native=$PWD/toolchain/stub-libs" \
   cargo build --release --target x86_64-pc-windows-gnu # Windows PE exe
 ls -la target/release/pdf-editor-rust-core \
        target/x86_64-pc-windows-gnu/release/pdf-editor-rust-core.exe
+
+# Electron build:win 需要 rust-core/dist/pdf-editor-rust-core.exe
+mkdir -p dist
+cp target/x86_64-pc-windows-gnu/release/pdf-editor-rust-core.exe dist/
+ls -la dist/pdf-editor-rust-core.exe
