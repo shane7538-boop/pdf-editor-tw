@@ -77,4 +77,4 @@ MIT，見 [LICENSE](LICENSE)。第三方套件授權見 [NOTICE.md](NOTICE.md)�
 介面版面與操作方式的設計，僅為相容性與使用者習慣考量（interoperability）。
 本軟體以「現況」提供，不附任何擔保；重要文件請先備份再編輯。
 
-> 注意：字型（assets/NotoSansTC-Regular.otf，Noto Sans TC，OFL 授權）與 ICC（assets/sRGB.icc，ICC sRGB2014）未隨 repo 附帶，clone 後請先執行 `node scripts/download-assets.js` 下載（ICC 附 SHA-256 驗證）。AI 本機模型需外部 llama-server 或 Ollama，尚未內建打包（見 issue #18）。
+> 注意：字型（assets/NotoSansTC-Regular.otf，Noto Sans TC，OFL 授權）與 ICC（assets/sRGB.icc，ICC sRGB2014）未隨 repo 附帶，clone 後請先執行 `node scripts/download-assets.js` 下載（ICC 附 SHA-256 驗證）。AI 本機推論已內建 llama.cpp server（v12，issue #18）：發行 zip 隨附官方 b13642（Windows CPU x64，MIT 授權），下載 GGUF 後一鍵啟動，不需另外安裝；但二進位不進 repo，clone 後開發/打包前需先執行 `node scripts/fetch-llama-server.js` 取得到 `vendor/llama.cpp/`（驗 SHA-256，`--check` 只驗證不連網）。注意官方包相依 Microsoft VC++ x64 執行期（未隨附）：多數 Windows 已安裝，若啟動提示缺 DLL，請安裝 Microsoft VC++ 2015-2022 x64 Redistributable，或改用 Ollama。詳見 [RELEASE-v12.md](RELEASE-v12.md)。
