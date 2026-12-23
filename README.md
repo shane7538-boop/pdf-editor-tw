@@ -24,7 +24,7 @@
 功能逐項對照與誠實狀態見 [FEATURE_PARITY.md](FEATURE_PARITY.md) 與 [UI_PARITY.md](UI_PARITY.md)；
 使用說明見 [docs/使用說明.txt](docs/使用說明.txt)。
 
-## 對齊現況（v12.0.0）
+## 對齊現況（v12.1.0）
 
 以 188 項功能對照表計（v10 依官方手冊重新稽核修正）：**完成 92、部分完成 81、未完成 6、不做 6、無法等效 3**。
 完成率 49%，完成＋部分 92%；落差在深度與操作習慣，逐項限制寫在對照表內。
@@ -49,7 +49,7 @@ npm install          # 安裝相依套件
 node scripts/fetch-llama-server.js # 取得內建 llama.cpp（vendor/，repo 不含二進位）
 npm start            # 啟動 Electron 開發版
 node scripts/download-assets.js  # 下載字型與 sRGB ICC（未隨 repo 附帶，測試/執行必要）
-npm test             # Node 核心測試（v12 642 項 + barcode/issues-core 32 項）
+npm test             # Node 核心測試（v12.1 全套 + barcode/issues-core）
 npm run test:ui      # UI 模擬真實輸入測試（縮放/選字，需 Electron；Linux 加 xvfb-run）
 npm run build:win    # 打包 Windows x64 ZIP（輸出 dist/；需先以 rust-core/build.sh 產生 rust-core/dist/pdf-editor-rust-core.exe）
 ```

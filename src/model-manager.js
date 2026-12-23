@@ -238,10 +238,42 @@ function validFileName(fileName) {
     /\.gguf$/i.test(s);
 }
 
-/* 本機存放路徑：<模型資料夾>/<owner>__<repo>/<檔名>，避免不同 repo 同名相撞。 */
+/* 本機存放路徑：<模型資料夾>/<owner>__<repo>/<檔名>，避免不同 repo 同名相撞。
+   v12.1：Tauri 舊版誤用單底線資料夾（owner_repo），清單還原 repo 失敗、
+   續傳按鈕無作用。統一雙底線；舊單底線資料夾已有 .part/完成檔時沿用該路徑續傳。 */
+function repoFolderName(repoId) {
+  return String(repoId).replace(/[\\/:*?"<>|]/g, '__');
+}
+function legacyRepoFolderName(repoId) {
+  return String(repoId).replace(/[\\/:*?"<>|]/g, '_');
+}
+function decodeRepoFolder(folder) {
+  const f = String(folder || '');
+  let repoId = '';
+  if (f.includes('__')) repoId = f.replace('__', '/');
+  else if (f.includes('_')) repoId = f.replace('_', '/'); // 舊單底線格式
+  return validRepoId(repoId) ? repoId : '';
+}
 function localModelPath(dir, repoId, fileName) {
-  const folder = String(repoId).replace(/[\\/:*?"<>|]/g, '__');
-  return path.join(dir, folder, path.basename(String(fileName)));
+  const base = path.basename(String(fileName));
+  const dest = path.join(dir, repoFolderName(repoId), base);
+  const legacy = path.join(dir, legacyRepoFolderName(repoId), base);
+  if (legacy !== dest && !fs.existsSync(dest) && !fs.existsSync(dest + '.part') &&
+      (fs.existsSync(legacy) || fs.existsSync(legacy + '.part')))
+    return legacy;
+  return dest;
+}
+function writeModelSidecar(dest, repoId, fileName) {
+  try {
+    fs.writeFileSync(path.join(path.dirname(dest), '.model.json'),
+      JSON.stringify({ repoId, fileName }));
+  } catch (e) { /* sidecar 失敗不擋下載，清單可用資料夾名還原 */ }
+}
+function readModelSidecar(folder) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(folder, '.model.json'), 'utf8'));
+    return validRepoId(j.repoId) ? j.repoId : '';
+  } catch (e) { return ''; }
 }
 
 function redactToken(text, token) {
@@ -350,6 +382,7 @@ async function downloadModel(opts) {
   const dest = localModelPath(dir, repoId, fileName);
   const part = dest + '.part';
   fs.mkdirSync(path.dirname(dest), { recursive: true });
+  writeModelSidecar(dest, repoId, fileName);
 
   let resumedFrom = 0;
   try { resumedFrom = fs.statSync(part).size; } catch (e) { resumedFrom = 0; }
@@ -466,6 +499,7 @@ function listLocalModels(dir) {
   const out = [];
   if (!dir || !fs.existsSync(dir)) return out;
   const scan = (folder, repoFolder) => {
+    const repoId = repoFolder ? (readModelSidecar(folder) || decodeRepoFolder(repoFolder)) : '';
     let entries;
     try { entries = fs.readdirSync(folder, { withFileTypes: true }); }
     catch (e) { return; }
@@ -475,11 +509,11 @@ function listLocalModels(dir) {
       if (!e.isFile()) continue;
       if (/\.gguf$/i.test(e.name)) {
         out.push({ name: e.name, path: p, repoFolder: repoFolder || '',
-          size: fs.statSync(p).size, partial: false, partSize: 0 });
+          size: fs.statSync(p).size, partial: false, partSize: 0, repoId });
       } else if (/\.gguf\.part$/i.test(e.name)) {
         out.push({ name: e.name.replace(/\.part$/i, ''), path: p.replace(/\.part$/i, ''),
           repoFolder: repoFolder || '', size: 0, partial: true,
-          partSize: fs.statSync(p).size });
+          partSize: fs.statSync(p).size, repoId });
       }
     }
   };
@@ -1076,7 +1110,7 @@ module.exports = {
   HF_DEFAULT_BASE, LLAMA_DEFAULT_PORT, OLLAMA_DEFAULT_URL, RECOMMENDED,
   formatBytes, quantOf, licenseOf, parseSearchResults, parseModelFiles,
   buildSearchUrl, buildFilesUrl, buildResolveUrl,
-  validRepoId, validFileName, localModelPath, redactToken,
+  validRepoId, validFileName, localModelPath, decodeRepoFolder, redactToken,
   hfSearch, hfFiles, downloadModel, cancelDownload, listActiveDownloads,
   listLocalModels, detectLlamaServer, probeOllama, ollamaPull,
   LLAMA_RUNTIME, llamaRuntimeDir, llamaRuntimeServerPath, llamaRuntimeInfo,

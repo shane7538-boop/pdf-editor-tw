@@ -624,3 +624,22 @@ body.dark #split-pane{background:#33383f}
 #overlay2{position:absolute;left:0;top:0;cursor:crosshair}
 #page-canvas2{display:block}
 .scroll-page canvas.ann{position:absolute;left:0;top:0;pointer-events:auto;cursor:crosshair}
+
+/* ===== v12.1 實機裁切修復 =====
+   根因一：#viewer{display:flex} 覆寫 [hidden] 的 display:none，
+   連續捲動時單頁 viewer 仍佔版面並在 scroll-view 下方露出大頁面重疊。
+   全域 [hidden] 強制隱藏，任何 display 設定都不得覆寫。 */
+[hidden]{display:none!important}
+/* 捲軸永遠可見（WebView2 預設 overlay 捲軸看不見，使用者以為不能捲） */
+#viewer-wrap,#scroll-view,#viewer,#split-scroll{scrollbar-width:auto}
+#viewer-wrap::-webkit-scrollbar,#scroll-view::-webkit-scrollbar,
+#viewer::-webkit-scrollbar,#split-scroll::-webkit-scrollbar{width:14px;height:14px}
+#viewer-wrap::-webkit-scrollbar-track,#scroll-view::-webkit-scrollbar-track,
+#viewer::-webkit-scrollbar-track,#split-scroll::-webkit-scrollbar-track{background:#aeb8c6}
+#viewer-wrap::-webkit-scrollbar-thumb,#scroll-view::-webkit-scrollbar-thumb,
+#viewer::-webkit-scrollbar-thumb,#split-scroll::-webkit-scrollbar-thumb{
+  background:#5f6b7d;border:2px solid #aeb8c6;border-radius:8px}
+#viewer{min-height:100%}
+.scroll-page{overflow:hidden}
+.scroll-pnum{height:24px;line-height:24px;overflow:hidden;white-space:nowrap}
+.scroll-spacer{min-width:100%}

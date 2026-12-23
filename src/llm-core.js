@@ -310,6 +310,26 @@
     return raw || 'LLM 呼叫失敗（未知錯誤）。';
   }
 
+  /* AI 對話：組多輪 messages。history=[{role,content}...]，
+     contextText 為文件上下文（可空），過長截斷並在 system 註明。 */
+  function buildChatMessages(history, contextText, langCode, maxContextChars) {
+    var lang = languageLabel(langCode);
+    var max = Math.max(1000, maxContextChars || 12000);
+    var ctx = String(contextText || '').trim();
+    var truncated = ctx.length > max;
+    if (truncated) ctx = ctx.slice(0, max);
+    var system = '你是文件助理，請用' + lang + '回答。回答要根據對話與提供的文件內容；' +
+      '文件沒有的資訊要明說不知道，不要編造。';
+    if (ctx) system += '\n\n【文件內容' + (truncated ? '（過長已截斷）' : '') + '】\n' + ctx;
+    var msgs = [{ role: 'system', content: system }];
+    (history || []).forEach(function (m) {
+      if (m && (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string' && m.content.trim())
+        msgs.push({ role: m.role, content: m.content });
+    });
+    return { messages: msgs, truncated: truncated, contextChars: ctx.length };
+  }
+
   var api = {
     LANGUAGES: LANGUAGES, languageLabel: languageLabel, DEFAULTS: DEFAULTS,
     normalizeConfig: normalizeConfig, validateConfig: validateConfig,
@@ -318,6 +338,7 @@
     chunkText: chunkText, summarizeMessages: summarizeMessages,
     mergeSummaryMessages: mergeSummaryMessages, translateMessages: translateMessages,
     summarize: summarize, translate: translate,
+    buildChatMessages: buildChatMessages,
     redactKey: redactKey, friendlyError: friendlyError
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

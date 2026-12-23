@@ -1,14 +1,14 @@
 {
   "name": "pdf-editor-tw",
-  "version": "12.0.0",
-  "description": "免費開源 PDF 編輯器 — 繁中 PDF 編輯器 v12（Tauri Rust 後端 + Electron fallback；內建 llama.cpp server 本機 LLM；AI 總結/翻譯）",
+  "version": "12.1.0",
+  "description": "免費開源 PDF 編輯器 — 繁中 PDF 編輯器 v12.1（Tauri Rust 後端 + Electron fallback；內建 llama.cpp server 本機 LLM；AI 總結/翻譯）",
   "main": "src/main.js",
   "author": "Muse",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "build:win": "electron-builder --win zip --x64",
-    "test": "node test/export-test.js && node test/v2-test.js && node test/v3-test.js && node test/protect3-test.js && node test/office-cli-test.js && node test/qa-regression-test.js && node test/v5-test.js && node test/v6-test.js && node test/v7-test.js && node test/v8-test.js && node test/v9-test.js && node test/v10-test.js && node test/v11-image-test.js && node test/v11-model-test.js && node test/v11.1-runtime-test.js && node test/v12-llama-bundled-test.js && node test/v12-shape-test.js && node test/barcode-test.js && node test/issues-core-test.js",
+    "test": "node test/export-test.js && node test/v2-test.js && node test/v3-test.js && node test/protect3-test.js && node test/office-cli-test.js && node test/qa-regression-test.js && node test/v5-test.js && node test/v6-test.js && node test/v7-test.js && node test/v8-test.js && node test/v9-test.js && node test/v10-test.js && node test/v11-image-test.js && node test/v11-model-test.js && node test/v11.1-runtime-test.js && node test/v12-llama-bundled-test.js && node test/v12-shape-test.js && node test/v12.1-model-resume-test.js && node test/barcode-test.js && node test/issues-core-test.js",
     "test:ui": "electron --no-sandbox test/ui-zoom-selection-test.js",
     "test:ui:core": "electron --no-sandbox test/ui-core-edit-test.js",
     "test:ui:shell": "electron --no-sandbox test/ui-shell-test.js",
@@ -26,7 +26,8 @@
     "fetch:llama": "node scripts/fetch-llama-server.js",
     "check:llama": "node scripts/fetch-llama-server.js --check",
     "test:ui:v11": "xvfb-run -a npx electron --no-sandbox test/ui-v10.1-test.js && xvfb-run -a npx electron --no-sandbox test/ui-button-audit-test.js",
-    "test:ui:v12": "xvfb-run -a npx electron --no-sandbox test/ui-v12-test.js"
+    "test:ui:v12": "xvfb-run -a npx electron --no-sandbox test/ui-v12-test.js",
+    "test:ui:v12.1": "xvfb-run -a npx electron --no-sandbox test/ui-v12.1-test.js"
   },
   "dependencies": {
     "@cantoo/fontkit": "^2.0.12",

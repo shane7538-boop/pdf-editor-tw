@@ -343,3 +343,10 @@ Tauri 版與 Electron fallback 版整體 Windows GUI 尚未在真實 Windows 驗
 - 未完成：#5 增量/線性化儲存、#18 內建 llama.cpp、#19 Tauri 全功能。
 - 證據：`npm test` 599 項全過（2026-12-23）；UI 真實輸入測試見
   `test/ui-issues-test.js`。Rust 測試因環境無 cargo 未驗證。
+
+### v12.1 rebase 更新（2026-12-23，基準 a465d89）
+- #13 各檢視模式直接編輯、#18 內建 llama.cpp、#19 Tauri 全功能（附限制）已由 v12 完成，
+  上方註記中「#13 直接編輯未完成、#18/#19 未完成」為 v11 基準舊況，不再適用。
+- #11 開檔裁切 v12.1 已修（hidden/flex、還原舊倍率、模式切換競態），Linux UI 測試通過，
+  Windows 實機待確認前不 close；#25 模型續傳、#26 AI 對話為 v12.1 新增，mock/UI 測試通過，
+  真模型推論與實機待驗證。
