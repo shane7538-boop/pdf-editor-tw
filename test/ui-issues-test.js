@@ -72,6 +72,14 @@ app.whenReady().then(async () => {
       return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`);
     mouse('mouseDown', c2.x, c2.y); await sleep(70); mouse('mouseUp', c2.x, c2.y); await sleep(450);
   }
+  async function dragXY(x1, y1, x2, y2) {
+    mouse('mouseDown', x1, y1); await sleep(80);
+    for (let i = 1; i <= 5; i++) {
+      mouse('mouseMove', x1 + (x2 - x1) * i / 5, y1 + (y2 - y1) * i / 5);
+      await sleep(40);
+    }
+    mouse('mouseUp', x2, y2); await sleep(500);
+  }
   async function key(k, mods) {
     wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers: mods || [] });
     await sleep(60);
@@ -160,6 +168,46 @@ app.whenReady().then(async () => {
       const vals = await ev(`JSON.stringify(window.AppBridge.formValues)`);
       check('#8 原地輸入寫入 formValues', vals.includes('王小明'), vals);
     }
+    // 箭頭形式下拉即時套用（實機回報：選了沒作用）：
+    // A 已選取既有箭頭改形式，不按「套用屬性」外觀/資料即更新；
+    // B 改形式後新畫箭頭套用同一形式（同步工具預設）。
+    await ev(`(() => { const el = document.querySelector('#opt-arrow-style');
+      el.value = 'solid';
+      el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await ev(`window.AppBridge.setTool('arrow')`);
+    const ovR = await ev(`(() => { const r = document.querySelector('#overlay')
+      .getBoundingClientRect(); return { left: r.left, top: r.top }; })()`);
+    await dragXY(ovR.left + 150, ovR.top + 200, ovR.left + 350, ovR.top + 200);
+    const arrow1 = await ev(`(() => { const a = window.AppBridge.pages[window.AppBridge.current]
+      .anns.filter(x => x.type === 'arrow').pop();
+      return a ? a.arrowStyle : null; })()`);
+    check('箭頭新畫預設實心', arrow1 === 'solid', String(arrow1));
+    const redPx = () => ev(`(() => { const c = document.querySelector('#overlay');
+      const img = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < img.length; i += 4)
+        if (img[i] > 180 && img[i + 1] < 90 && img[i + 3] > 0) n++;
+      return n; })()`);
+    const pxBefore = await redPx();
+    await ev(`(() => { const el = document.querySelector('#prop-arrow-style');
+      el.value = 'double';
+      el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(400);
+    const afterA = await ev(`(() => { const a = window.AppBridge.pages[window.AppBridge.current]
+      .anns.filter(x => x.type === 'arrow').pop();
+      return { style: a && a.arrowStyle,
+        opt: document.querySelector('#opt-arrow-style').value }; })()`);
+    const pxAfter = await redPx();
+    check('A 屬性面板改箭頭形式即時套用（不按套用按鈕）',
+      afterA.style === 'double' && pxAfter > pxBefore,
+      JSON.stringify(afterA) + ' px ' + pxBefore + '->' + pxAfter);
+    await dragXY(ovR.left + 150, ovR.top + 300, ovR.left + 350, ovR.top + 300);
+    const arrow2 = await ev(`(() => { const a = window.AppBridge.pages[window.AppBridge.current]
+      .anns.filter(x => x.type === 'arrow').pop();
+      return a ? a.arrowStyle : null; })()`);
+    check('B 改形式後新畫箭頭套用雙向', arrow2 === 'double' && afterA.opt === 'double',
+      String(arrow2) + ' opt=' + afterA.opt);
+
     // 連續捲動 Ctrl+滾輪縮放（回歸：ui-zoom-selection 同項失敗）
     await ev(`document.querySelector('#btn-scroll').click()`);
     await sleep(1000);

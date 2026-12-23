@@ -363,7 +363,7 @@ function enterScroll() {
     if (!scrollMode) return;
     const hash = B.pages.map(pg => (pg.anns || []).length + ':' +
       (pg.anns || []).map(a => a.id + ',' + (a.x || 0) + ',' + (a.y || 0) + ',' +
-        (a.color || '') + ',' + (a.fill || '') + ',' + (a.text || '')).join(';')).join('|');
+        (a.color || '') + ',' + (a.fill || '') + ',' + (a.arrowStyle || '') + ',' + (a.lineWidth || '') + ',' + (a.text || '')).join(';')).join('|');
     if (hash !== scrollAnnHash) {
       scrollAnnHash = hash;
       scrollPool.forEach((holder, idx) => refreshScrollAnns(idx));

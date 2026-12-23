@@ -1747,6 +1747,20 @@ function updateProps() {
   };
   syncPair('#prop-lw-range', '#prop-lw');
   syncPair('#prop-fill-opacity', '#prop-fill-opacity-num');
+  // 箭頭形式即時套用：選了就更新既有箭頭外觀，並同步工具預設供新畫箭頭使用
+  //（原本只在按「套用屬性」才寫入，使用者選完看不到變化，誤認下拉無作用）
+  const propArrow = $('#prop-arrow-style');
+  if (propArrow) propArrow.addEventListener('change', () => {
+    if (a.arrowStyle === propArrow.value) return;
+    pushHistory();
+    a.arrowStyle = propArrow.value;
+    ['#opt-arrow-style', '#fmt-arrow-style'].forEach(id => {
+      const el = $(id); if (el) el.value = propArrow.value;
+    });
+    drawOverlay(); buildAnnotList();
+    if (viewMode !== 'single') renderSecondPage();
+    status('箭頭形式已套用');
+  });
   $('#prop-bg').addEventListener('input', () => { a._bgTouched = true; });
   $('#prop-bg-clear').addEventListener('click', () => { pushHistory(); delete a.bg; a._bgTouched = false; drawOverlay(); });
   $('#prop-delete').addEventListener('click', deleteSelected);
