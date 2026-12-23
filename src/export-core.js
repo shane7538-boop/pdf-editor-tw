@@ -284,19 +284,28 @@
         // #2 富文字：另寫 FreeText 註解的 /RC（XHTML）與 /DA，閱讀器可編輯
         if (ann.richText) {
           var rt = ann.richText;
-          var escXml = function (t) { return String(t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); };
-          var style = 'font-family:Helvetica;font-size:' + (rt.size || ann.size || 12) + 'pt;color:' + (rt.color || '#333333');
+          var escXml = function (t) { return String(t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;'); };
+          // style/DA 只拼驗證過的值，避免匯入專案等外部資料做 XHTML 注入：
+          // size 限有限數值並夾在 UI 允許的 6–72pt；color 只接受 #rgb/#rrggbb。
+          var rtSize = Number(rt.size != null ? rt.size : ann.size);
+          if (!isFinite(rtSize) || rtSize <= 0) rtSize = 12;
+          rtSize = Math.max(6, Math.min(72, rtSize));
+          var rtColor = /^#[0-9a-fA-F]{6}$/.test(rt.color || '') ? rt.color.toLowerCase()
+            : (/^#[0-9a-fA-F]{3}$/.test(rt.color || '')
+              ? '#' + rt.color.slice(1).split('').map(function (ch) { return ch + ch; }).join('').toLowerCase()
+              : '#333333');
+          var style = 'font-family:Helvetica;font-size:' + rtSize + 'pt;color:' + rtColor;
           var inner = escXml(ann.text).replace(/\n/g, '<br/>');
           if (rt.bold) inner = '<b>' + inner + '</b>';
           if (rt.italic) inner = '<i>' + inner + '</i>';
           var rc = '<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:APIVersion="Acrobat:8.0.0" xfa:spec="2.0.2"><p dir="ltr"><span style="' + style + '">' + inner + '</span></p></body>';
-          var c = hexToRgb(PDFLib, rt.color || '#333333');
+          var c = hexToRgb(PDFLib, rtColor);
           var dict = doc.context.obj({
             Type: 'Annot', Subtype: 'FreeText',
             Rect: [ann.x, ann.y, ann.x + ann.w, ann.y + ann.h],
             Contents: PDFLib.PDFHexString.fromText(ann.text || ''),
             RC: PDFLib.PDFHexString.fromText(rc),
-            DA: PDFLib.PDFString.of('/Helv ' + (rt.size || ann.size || 12) + ' Tf ' + c.red + ' ' + c.green + ' ' + c.blue + ' rg'),
+            DA: PDFLib.PDFString.of('/Helv ' + rtSize + ' Tf ' + c.red + ' ' + c.green + ' ' + c.blue + ' rg'),
             F: 4
           });
           var ref = doc.context.register(dict);

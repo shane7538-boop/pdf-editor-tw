@@ -13,24 +13,42 @@ const ASSETS = [
   {
     url: 'https://fonts.gstatic.com/s/notosanstc/v40/-nFuOG829Oofr2wohFbTp9ifNAn722rq0MXz76Cy_Co.ttf',
     dest: path.join(__dirname, '..', 'assets', 'NotoSansTC-Regular.otf'),
-    label: '字型'
+    label: '字型',
+    // Google Fonts 官方 Noto Sans TC v40 TTF 的 SHA-256，下載後驗證
+    sha256: '619662a0583f38311e92666927e5edbfd30f2a1fbe8593685660bd11bdd46a10',
+    allowedHosts: ['fonts.gstatic.com']
   },
   {
     url: 'https://registry.color.org/rgb-registry/profiles/sRGB2014.icc',
     dest: path.join(__dirname, '..', 'assets', 'sRGB.icc'),
     label: 'sRGB ICC 設定檔',
     // ICC 官方 sRGB2014.icc 的 SHA-256，下載後驗證避免拿到錯誤/損壞檔案
-    sha256: '384b832de3412066743b52a75ee906b6fb9fb8d9e09e936fc2c43223815c6e0a'
+    sha256: '384b832de3412066743b52a75ee906b6fb9fb8d9e09e936fc2c43223815c6e0a',
+    allowedHosts: ['registry.color.org']
   }
 ];
 
-function download(url, redirectsLeft) {
+// 只允許 https 且 host 在該資產白名單內（含 redirect 目標），
+// 避免被導向到任意主機下載未驗證內容；最終再以 SHA-256 把關。
+function assertAllowedUrl(url, allowedHosts) {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !allowedHosts.includes(u.hostname))
+    throw new Error('下載來源不在白名單：' + u.protocol + '//' + u.hostname);
+  return u.href;
+}
+
+function download(url, redirectsLeft, allowedHosts) {
   return new Promise((resolve, reject) => {
-    https.get(url, (res) => {
+    let safeUrl;
+    try { safeUrl = assertAllowedUrl(url, allowedHosts); } catch (e) { return reject(e); }
+    https.get(safeUrl, (res) => {
       if ([301, 302, 307, 308].includes(res.statusCode) && res.headers.location) {
         res.resume();
-        if (redirectsLeft <= 0) return reject(new Error('重新導向次數過多：' + url));
-        return resolve(download(new URL(res.headers.location, url).href, redirectsLeft - 1));
+        if (redirectsLeft <= 0) return reject(new Error('重新導向次數過多：' + safeUrl));
+        let next;
+        try { next = assertAllowedUrl(new URL(res.headers.location, safeUrl).href, allowedHosts); }
+        catch (e) { return reject(e); }
+        return resolve(download(next, redirectsLeft - 1, allowedHosts));
       }
       if (res.statusCode !== 200) {
         res.resume();
@@ -47,7 +65,7 @@ function download(url, redirectsLeft) {
 (async () => {
   for (const asset of ASSETS) {
     fs.mkdirSync(path.dirname(asset.dest), { recursive: true });
-    const buf = await download(asset.url, 5);
+    const buf = await download(asset.url, 5, asset.allowedHosts);
     if (asset.sha256) {
       const hash = crypto.createHash('sha256').update(buf).digest('hex');
       if (hash !== asset.sha256)

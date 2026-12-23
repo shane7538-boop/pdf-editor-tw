@@ -51,6 +51,24 @@ function ok(name, cond) { assert(cond, name); n++; console.log('PASS', name); }
   }
   ok('#2 FreeText /RC 富文字寫入', rcFound);
 
+  // #2 富文字注入防護：惡意 size/color/text 不得進 /RC XHTML
+  const evil = await ExportCore.buildPdf({ PDFLib, fontkit: require('@cantoo/fontkit'), fontBytes,
+    sources: [base], metadata: { title: 't' },
+    pages: [{ src: 0, srcIndex: 0, w: 595, h: 842, rot: 0, anns: [
+      { type: 'note', text: '"><script>alert(1)</script>', x: 72, y: 650, w: 175, h: 100, size: 14,
+        color: '#d9b310', richText: { bold: false, italic: false,
+          color: 'red"/><script>alert(2)</script>', size: '12pt"/><script>alert(3)</script>' } }] }],
+    formValues: {}, extras: {} });
+  const evilDoc = await PDFLib.PDFDocument.load(evil.bytes || evil);
+  const evilAnnots = evilDoc.getPage(0).node.lookup(PDFLib.PDFName.of('Annots'));
+  let evilRc = '';
+  if (evilAnnots) for (const ref of evilAnnots.asArray()) {
+    const rc = evilDoc.context.lookup(ref).get(PDFLib.PDFName.of('RC'));
+    if (rc) evilRc = evilDoc.context.lookup(rc).decodeText();
+  }
+  ok('#2 富文字注入被擋', !!evilRc && !evilRc.includes('<script>') &&
+    evilRc.includes('font-size:12pt;color:#333333') && evilRc.includes('&lt;script&gt;'));
+
   // #3 密碼政策
   ok('#3 basic 拒短密碼', !V8.validatePasswordPolicy('abc1', 'basic').ok);
   ok('#3 basic 接受', V8.validatePasswordPolicy('abcd1234', 'basic').ok);
