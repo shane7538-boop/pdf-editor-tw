@@ -1202,3 +1202,14 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
   .v8-prefs .row{grid-template-columns:minmax(0,1fr);gap:4px}
   .pref-group{padding:6px 10px 10px}
 }
+
+/* #147/#149/#150 批次 D：淺色模式按鈕、標註/圖章格狀預覽 */
+.rb-stamp-btn{display:flex;align-items:center;gap:5px;max-width:150px;padding:3px 7px;
+  font-size:12.5px;color:var(--text);background:var(--card);border:1px solid var(--border);
+  border-radius:4px;cursor:pointer}
+.rb-stamp-btn:hover{border-color:var(--accent)}
+.rb-stamp-btn #stamp-current-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modal:has(.stamp-lib){width:min(760px,94vw)}
+.stamp-lib .stamp-cat:first-of-type{margin-top:4px}
+.callout-style-btn.active{border-color:var(--accent,#2f6fed);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#2f6fed) 35%,transparent)}
