@@ -1127,9 +1127,14 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .print-settings .row:has(>label.chk)>label.chk{white-space:nowrap}
 .ai-tab{font-size:12.5px;padding:8px 1px;word-break:keep-all}
 
-/* #106 列印視窗自由拉伸＋小冊子預覽跟著視窗大小 */
-#modal.modal-wide{width:min(1100px,96vw);max-width:98vw;max-height:96vh;display:flex;flex-direction:column}
+/* #106 列印視窗自由拉伸＋小冊子預覽跟著視窗大小
+   #142：對話框給明確高度（上限 96vh），內部版面永遠等於可見高度；
+   舊版版面 min-height 用 vh 算、拖小對話框時比可見區還高，
+   左欄底部與右預覽頁碼列被 overflow:hidden 截掉且捲不到。 */
+#modal.modal-wide{width:min(1100px,96vw);max-width:98vw;height:min(852px,96vh);
+  max-height:96vh;display:flex;flex-direction:column}
 #modal.modal-wide #modal-body{flex:1 1 auto;min-height:0;max-height:none;overflow:hidden}
+#modal.modal-wide #modal-btns{flex:none}
 #modal.modal-resizable{position:relative;min-width:min(720px,98vw);min-height:min(520px,96vh)}
 .modal-resize-handle{position:absolute;z-index:5;touch-action:none}
 .modal-resize-handle.handle-e{top:0;right:-4px;width:10px;height:100%;cursor:ew-resize}
@@ -1140,18 +1145,25 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 /* 左欄維持初始寬度（520px）不跟著視窗長大、不佔一半；多出來的寬度全給
    右邊預覽，紙張跟著放大置中。縮到比初始視窗（1100px）還小時，左右兩欄
    以 flex-shrink 依初始比例（520:526）一起縮。 */
-.print-layout{height:100%;min-height:min(720px,calc(96vh - 132px));align-items:stretch}
-.print-settings{flex:0 1 520px;min-width:0;overflow-y:auto;padding-right:2px}
-.print-preview{flex:1 1 526px;min-width:0;display:flex;flex-direction:column;
+.print-layout{height:100%;min-height:0;align-items:stretch}
+.print-settings{flex:0 1 520px;min-width:0;min-height:0;overflow-y:auto;
+  padding-right:2px;padding-bottom:12px;box-sizing:border-box;scrollbar-width:auto}
+.print-settings::-webkit-scrollbar{width:12px}
+.print-settings::-webkit-scrollbar-track{background:#aeb8c6}
+.print-settings::-webkit-scrollbar-thumb{background:#5f6b7d;border:2px solid #aeb8c6;border-radius:8px}
+.print-preview{flex:1 1 526px;min-width:0;min-height:0;overflow:hidden;
+  position:static;display:flex;flex-direction:column;
   align-items:center;justify-content:center;box-sizing:border-box}
-.pr-paper-label,.pr-nav{width:100%;max-width:100%;box-sizing:border-box}
+.pr-paper-label,.pr-nav{width:100%;max-width:100%;box-sizing:border-box;flex:none}
 .pr-sheet{width:auto;max-width:100%;flex:none;margin:0 auto}
 .pr-sheet canvas{display:block;max-width:100%}
 .pr-nav{align-self:center}
 @media (max-width:900px){
-  .print-layout{height:auto;min-height:0}
-  .print-settings{flex:none;overflow:visible}
-  .print-preview{flex:none;min-width:0;width:100%}
+  /* 窄視窗上下排：預覽佔上半（紙張縮到完整可見）、左欄佔下半各自捲動，
+     兩邊都不超出對話框可見高度（#142） */
+  .print-layout{flex-direction:column;height:100%;min-height:0}
+  .print-preview{order:-1;flex:0 1 46%;min-height:170px;min-width:0;width:100%}
+  .print-settings{flex:1 1 auto;min-height:0;width:100%;overflow-y:auto}
 }
 
 /* #107 分割+連續：兩區各自連續清單 */

@@ -41,6 +41,22 @@ ok(tile.sheets.length >= 4, '分塊多張 ' + tile.sheets.length);
 const land = P.printPlan({ total: 1, rangeKind: 'all', scaleType: 'fit', paper: 'a4', orient: 'auto', autoRotate: true },
   [{ w: 1190, h: 842 }]);
 ok(land.sheet.landscape && land.sheet.mm[0] === 297, '自動旋轉橫向 A4 297mm');
+// #143 wang 實機：方向選「橫向」被預設勾選的「自動旋轉」蓋掉，預覽仍直式。
+// 明確選直向/橫向必須贏過自動旋轉；只有「自動」才跟著頁面方向。
+const landExplicit = P.printPlan({ total: 4, rangeKind: 'all', scaleType: 'nup',
+  nupCols: 2, nupRows: 1, paper: 'a4', orient: 'landscape', autoRotate: true }, a4);
+ok(landExplicit.sheet.landscape && landExplicit.sheet.mm[0] === 297 &&
+  landExplicit.sheet.mm[1] === 210 && landExplicit.sheet.w > landExplicit.sheet.h,
+  '#143 橫向+自動旋轉+直向頁=橫式紙 297x210');
+ok(landExplicit.sheets.length === 2 && landExplicit.cols === 2 && landExplicit.rows === 1,
+  '#143 橫向 2合1 兩頁左右拼');
+const portExplicit = P.printPlan({ total: 1, rangeKind: 'all', scaleType: 'fit',
+  paper: 'a4', orient: 'portrait', autoRotate: true }, [{ w: 1190, h: 842 }]);
+ok(!portExplicit.sheet.landscape && portExplicit.sheet.mm[0] === 210 &&
+  portExplicit.sheet.mm[1] === 297, '#143 直向+自動旋轉+橫向頁=直式紙 210x297');
+const autoPort = P.printPlan({ total: 1, rangeKind: 'all', scaleType: 'fit',
+  paper: 'a4', orient: 'auto', autoRotate: true }, a4);
+ok(!autoPort.sheet.landscape && autoPort.sheet.mm[0] === 210, '#143 自動+直向頁=直式紙');
 // #58 實機回歸：Tauri 不得再走 PrintTo 靜默路徑，錯誤不得吞
 const fs=require('fs');
 const app=fs.readFileSync('src/renderer/app.js','utf8');

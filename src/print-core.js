@@ -46,11 +46,14 @@
   function paperDims(paper, orient, pageW, pageH, autoRotate) {
     var p = PAPERS[paper] || PAPERS.a4;
     var w = p.w, h = p.h, mm = p.mm.slice();
-    var landscape = orient === 'landscape';
-    if (orient === 'auto' || (autoRotate && pageW && pageH)) {
-      // 自動旋轉：紙張方向配合頁面方向，減少縮小
-      landscape = pageW > pageH;
-    }
+    /* #143：使用者明確選直向/橫向就照選的，預設勾選的「自動旋轉」
+       不得蓋掉手動方向（舊版選橫向+直向頁仍被旋回直式紙）。
+       只有方向選「自動」時，紙張才配合頁面方向，減少縮小。 */
+    var landscape;
+    if (orient === 'landscape') landscape = true;
+    else if (orient === 'portrait') landscape = false;
+    else landscape = !!(pageW && pageH && pageW > pageH);
+    void autoRotate; // 保留參數相容既有呼叫；方向決定如上
     if (landscape) { var t = w; w = h; h = t; mm = [mm[1], mm[0]]; }
     return { w: w, h: h, mm: mm, name: p.name, landscape: landscape };
   }

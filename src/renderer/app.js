@@ -4509,7 +4509,7 @@ async function printDoc() {
     '<label class="chk"><input id="pr-asimage" type="checkbox" checked> 列印為圖像</label>' +
     '<label class="chk"><input id="pr-gray" type="checkbox"' + (store.prefs.printGrayscale ? ' checked' : '') + '> 灰階列印</label>' +
     '<label class="chk"><input id="pr-bw" type="checkbox"> 黑白列印</label></fieldset>' +
-    '</div><div class="print-preview">' +
+    '</div><div class="print-preview" title="滑鼠滾輪換頁">' +
     '<div class="pr-paper-label" id="pr-paper-label"></div>' +
     '<div class="pr-sheet" id="pr-sheet"><canvas id="pr-canvas"></canvas></div>' +
     '<div class="pr-nav"><button type="button" id="pr-prev">‹</button>' +
@@ -4585,10 +4585,12 @@ async function printDoc() {
       .querySelector('.pr-nav');
     const chromeH = (labelEl ? labelEl.offsetHeight + 8 : 0) +
       (navEl ? navEl.offsetHeight + 10 : 0) + 20;
-    const availW = Math.max(120, (previewBox ? previewBox.clientWidth : 440) - 20);
-    const availH = Math.max(120, (previewBox && previewBox.clientHeight
+    /* #142：下限不可大於實際可用空間，否則視窗縮小時紙張被算得比預覽區
+       還大、底部頁碼列被截掉；紙張永遠縮到完整放進預覽區。 */
+    const availW = Math.max(40, (previewBox ? previewBox.clientWidth : 440) - 20);
+    const availH = Math.max(40, (previewBox && previewBox.clientHeight
       ? previewBox.clientHeight : window.innerHeight * 0.62) - chromeH);
-    const W = Math.max(80, Math.floor(Math.min(availW, availH * plan.sheet.w / plan.sheet.h)));
+    const W = Math.max(40, Math.floor(Math.min(availW, availH * plan.sheet.w / plan.sheet.h)));
     const H = Math.round(W * plan.sheet.h / plan.sheet.w);
     canvas.width = W; canvas.height = H;
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
@@ -4657,6 +4659,32 @@ async function printDoc() {
   });
   $('#pr-prev').addEventListener('click', () => { sheetIdx--; refreshPreview(); });
   $('#pr-next').addEventListener('click', () => { sheetIdx++; refreshPreview(); });
+  /* #141：預覽區滾輪換頁（向下下一張、向上上一張，到底停住不繞回）。
+     只掛在右側預覽區，左側設定欄滾輪維持捲動設定、不換頁。
+     觸控板小量 delta 累積到門檻才換一張，避免一次滑動跳很多張；
+     Ctrl+滾輪（縮放手勢）不攔截。 */
+  const previewEl = document.querySelector('.print-preview');
+  if (previewEl) {
+    let wheelAcc = 0, wheelIdle = 0, wheelTurnAt = 0;
+    previewEl.addEventListener('wheel', e => {
+      if (e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      if (Date.now() - wheelTurnAt < 250) return; // 換頁冷卻，觸控板一滑不跳多張
+      const unit = e.deltaMode === 1 ? 16
+        : e.deltaMode === 2 ? previewEl.clientHeight : 1;
+      wheelAcc += e.deltaY * unit;
+      clearTimeout(wheelIdle);
+      wheelIdle = setTimeout(() => { wheelAcc = 0; }, 250);
+      if (Math.abs(wheelAcc) < 50) return;
+      const step = wheelAcc > 0 ? 1 : -1;
+      wheelAcc = 0;
+      const last = Math.max(0, (plan ? plan.sheets.length : 1) - 1);
+      const next = Math.max(0, Math.min(last, sheetIdx + step));
+      if (next !== sheetIdx) {
+        sheetIdx = next; wheelTurnAt = Date.now(); refreshPreview();
+      }
+    }, { passive: false });
+  }
   refreshPreview();
   const ok = await okPromise;
   cleanupResize();
