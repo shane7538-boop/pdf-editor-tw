@@ -96,7 +96,8 @@ var system = '你是 PDF 文件的書籤製作助手。依文件內容判斷章�
 '不要用目錄頁上印的頁碼。\n' +
 '- depth 是層級：0=章、1=節、2=小節、3=更細；本次至多 ' + maxDepth +
 '，子層緊接在父層後面，層級一次最多深一層。\n' +
-'- 依頁碼順序排列；同一標題只出現一次；不確定是不是標題就不要放。';
+'- 依頁碼順序排列；同一標題只出現一次；不確定是不是標題就不要放。\n' +
+'- 本段若沒有章節標題，回 {"bookmarks":[]}，不要編造。';
 var head = '文件：' + (input.docName || '未命名') + '，共 ' + input.pageCount +
 ' 頁' + (input.parts > 1
 ? '（本次為第 ' + input.part + '/' + input.parts + ' 段，只處理本段內容）'
@@ -265,7 +266,9 @@ return { stopped: true, bookmarks: [], parts: chunks.length};
 var r = await opts.chatFn(messages);
 var reply = typeof r === 'string'? r: ((r && r.text) || '');
 try {
-var v = validateBookmarks(parseReply(reply),
+var parsed = parseReply(reply);
+if (!parsed.length) { done = []; continue; } // 本段無章節是正常結果
+var v = validateBookmarks(parsed,
 { pageCount: opts.pageCount, maxDepth: maxDepth});
 if (v.ok) done = v.bookmarks;
 else {
@@ -284,7 +287,13 @@ lists.push(done);
 }
 if (opts.shouldStop && opts.shouldStop())
 return { stopped: true, bookmarks: [], parts: chunks.length};
-return { stopped: false, bookmarks: mergeSegments(lists),
+var merged = mergeSegments(lists);
+if (!merged.length)
+throw new Error('AI 沒有從這份文件判斷出章節標題，未產生書籤。可換深度或模型再試。');
+/* 總數上限在合併後再守一次，分段不可繞過（避免套用卡死） */
+var truncated = Math.max(0, merged.length - MAX_BOOKMARKS);
+return { stopped: false, bookmarks: merged.slice(0, MAX_BOOKMARKS),
+truncated: truncated,
 parts: chunks.length, usedCandidates:!!useCandidates};
 }
 var api = {

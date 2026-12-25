@@ -135,6 +135,39 @@ check('replace 整批換掉', replaced.bookmarks.length === 3 &&
   } catch (e) { err2 = e; }
   check('無文字提示 OCR', !!err2 && /OCR/.test(err2.message));
 
+  /* 某段無章節回空清單：不整批失敗 */
+  let seg = 0;
+  const r4 = await C.generateBookmarks({
+    chatFn: async () => (++seg === 1)
+      ? { text: '{"bookmarks":[]}' }
+      : { text: '{"bookmarks":[{"title":"第二章 操作","page":2,"depth":0}]}' },
+    candidates: many, pageTexts: [], depthMode: 'section', pageCount: 30,
+    maxChars: 300 });
+  check('空段不整批失敗', !r4.stopped && r4.bookmarks.length >= 1);
+
+  /* 全部段皆空：白話拋錯 */
+  let err3 = null;
+  try {
+    await C.generateBookmarks({ chatFn: async () => ({ text: '{"bookmarks":[]}' }),
+      candidates: cand, pageTexts: [], depthMode: 'section', pageCount: 2 });
+  } catch (e) { err3 = e; }
+  check('全空拋白話錯誤', !!err3 && /沒有.*章節/.test(err3.message));
+
+  /* 總數上限合併後守住，分段不可繞過 */
+  const big = Array.from({ length: 600 }, (_, i) =>
+    ({ page: i, title: '第' + (i + 1) + '章 標題' + 'y'.repeat(30), size: 20 }));
+  const r5 = await C.generateBookmarks({
+    chatFn: async (msgs) => {
+      const pages = [...msgs[1].content.matchAll(/第 (\d+) 頁｜/g)]
+        .map(m => Number(m[1]));
+      return { text: JSON.stringify({ bookmarks: pages.map(p =>
+        ({ title: '標題頁' + p, page: p, depth: 0 })) }) };
+    },
+    candidates: big, pageTexts: [], depthMode: 'chapter', pageCount: 600,
+    maxChars: 100000 });
+  check('總數上限截斷', r5.bookmarks.length === C.MAX_BOOKMARKS &&
+    r5.truncated === 600 - C.MAX_BOOKMARKS);
+
   console.log(pass + '/' + (pass + fail));
   process.exit(fail ? 1 : 0);
 })();

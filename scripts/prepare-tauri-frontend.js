@@ -51,7 +51,7 @@ for (const name of fs.readdirSync(rendererDir)) {
 /* src/ 共用核心（renderer 以 <script src="../x.js"> 載入者） */
 const coreFiles = ['content-rewrite.js', 'barcode.js', 'v8-core.js', 'v9-core.js',
   'llm-core.js', 'image-core.js', 'engine.js', 'export-core.js', 'core2.js', 'core3.js',
-  'v6-core.js', 'v7-core.js', 'dxf-core.js', 'print-core.js', 'callout-core.js', 'stamp-core.js', 'search-core.js', 'agent-core.js'];
+  'v6-core.js', 'v7-core.js', 'dxf-core.js', 'print-core.js', 'callout-core.js', 'stamp-core.js', 'search-core.js', 'agent-core.js', 'ai-bookmark-core.js'];
 for (const name of coreFiles)
   copyFile(path.join(root, 'src', name), path.join(out, 'lib', name));
 

@@ -11,19 +11,34 @@ let busy = false;
 let stopFlag = false;
 
 function enginePrivacyNote(cfg) {
-  if (cfg.engine === 'api')
-    return '隱私提示：目前是雲端模型，文件文字（候選標題或分段內容）會送到你填的服務產生書籤。';
-  return '目前是本機模型，文件文字不會送出這台電腦。';
+  const url = cfg.engine === 'api' ? cfg.apiBaseUrl
+    : cfg.engine === 'llama' ? cfg.llamaUrl : cfg.ollamaUrl;
+  let host = '';
+  try { host = new URL(url).hostname.toLowerCase(); } catch (e) { /* 設定已驗證 */ }
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  if (loopback)
+    return '目前模型端點在這台電腦（' + host + '），文件文字不會送出這台電腦。';
+  return '隱私提示：目前模型端點在遠端主機（' + (host || '未填') +
+    '），文件文字（候選標題或分段內容）會送到該主機產生書籤。';
 }
 
 async function collectInput(onStatus) {
+  /* 先取全文（含掃描頁自動 OCR），OCR 文字也要進候選預篩，
+     否則掃描章節在候選模式被漏掉 */
+  const info = await window.V10UI.pagesTextInfo(0, B.pages.length - 1, onStatus);
+  const ocrByPage = {};
+  for (const p of info.pageTexts) ocrByPage[p.page] = p.text;
   const pagesLines = [];
   for (let i = 0; i < B.pages.length; i++) {
     const lines = await B.getTextLines(B.pages[i]).catch(() => []);
-    pagesLines.push({ page: i, lines: lines.map(l => ({ text: l.text, h: l.h })) });
+    const mapped = lines.map(l => ({ text: l.text, h: l.h }));
+    if (!mapped.some(l => l.text.trim().length >= 20) && ocrByPage[i]) {
+      for (const t of ocrByPage[i].split('\n'))
+        if (t.trim()) mapped.push({ text: t.trim(), h: 0 });
+    }
+    pagesLines.push({ page: i, lines: mapped });
   }
   const candidates = Core.extractCandidates(pagesLines);
-  const info = await window.V10UI.pagesTextInfo(0, B.pages.length - 1, onStatus);
   return { candidates, info };
 }
 
@@ -49,10 +64,17 @@ function previewHTML(items, mode, info) {
       '</div>';
   }).join('');
   const notes = [];
-  if (info && info.skipped > 0)
-    notes.push('有 ' + info.skipped + ' 頁掃描件超過自動辨識上限未讀取，書籤可能不完整；可先做 OCR 再產生。');
-  if (info && info.ocrPages > 0)
-    notes.push('其中 ' + info.ocrPages + ' 頁為掃描件，已自動辨識文字帶入。');
+  if (info) {
+    const unread = Math.max(0, (info.scannedPages || 0) - (info.ocrPages || 0));
+    if (unread > 0)
+      notes.push('有 ' + unread + ' 頁掃描件未讀到文字（' +
+        (info.skipped > 0 ? '其中 ' + info.skipped + ' 頁超過自動辨識上限，' : '') +
+        '其餘辨識未取得文字），書籤可能不完整；可先做 OCR 再產生。');
+    if (info.ocrPages > 0)
+      notes.push('其中 ' + info.ocrPages + ' 頁為掃描件，已自動辨識文字帶入。');
+    if (info.truncated > 0)
+      notes.push('AI 產生的書籤超過上限，已截斷最後 ' + info.truncated + ' 項。');
+  }
   const unverified = items.filter(b => !b.verified).length;
   if (unverified)
     notes.push(unverified + ' 項標題在該頁核對不到，已預設不勾選，請自行確認。');
@@ -115,6 +137,7 @@ async function openAiBookmarks() {
     });
     B.hideProgress();
     if (result.stopped) { B.status('已停止產生 AI 智能書籤，未套用'); return; }
+    info.truncated = result.truncated || 0;
     let items = Core.verifyTitles(result.bookmarks, info.pageTexts);
     if (!items.length) { B.status('AI 沒有產生任何書籤'); return; }
 

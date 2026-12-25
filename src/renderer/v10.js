@@ -428,9 +428,24 @@ if (window.api && window.api.onLlmDelta) {
     if (fn) fn(delta);
   });
 }
+/* #28 opts.signal（renderer AbortSignal）中止時，經 llmChatCancel 通知
+   後端（Electron 主程序 AbortController / Tauri Rust 取消旗標）真正
+   中止 HTTP 請求並關閉連線；後端回 {aborted:true} 或 signal 已中止時
+   拋 chat-aborted，讓呼叫端保留已生成內容、不當一般失敗處理。 */
 async function chatFn(cfg, messages, opts) {
+  opts = opts || {};
+  if (opts.signal && opts.signal.aborted) throw Llm.chatAbortedError();
   const id = 'llm-' + (++deltaSeq);
-  if (opts && opts.onDelta) deltaHandlers.set(id, opts.onDelta);
+  if (opts.onDelta) deltaHandlers.set(id, (delta) => {
+    if (opts.signal && opts.signal.aborted) return;
+    opts.onDelta(delta);
+  });
+  const onAbort = () => {
+    deltaHandlers.delete(id);
+    if (window.api && window.api.llmChatCancel)
+      Promise.resolve(window.api.llmChatCancel(id)).catch(() => {});
+  };
+  if (opts.signal) opts.signal.addEventListener('abort', onAbort, { once: true });
   try {
     /* 設定以 llm* 欄位傳給後端正規化；金鑰只經 IPC/invoke 到本機後端，
        再由後端放進 Authorization 標頭，不進 log。 */
@@ -446,8 +461,15 @@ async function chatFn(cfg, messages, opts) {
       },
       messages
     });
+    if ((r && r.aborted) || (opts.signal && opts.signal.aborted))
+      throw Llm.chatAbortedError();
     return { text: r.text, backend: r.backend };
+  } catch (e) {
+    if ((opts.signal && opts.signal.aborted) || Llm.isChatAbortedError(e))
+      throw Llm.chatAbortedError();
+    throw e;
   } finally {
+    if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
     deltaHandlers.delete(id);
   }
 }
@@ -591,6 +613,16 @@ window.addEventListener('pdf-doc-changed', (e) => {
   loadChatDoc(e.detail && e.detail.docId, e.detail && e.detail.name);
 });
 let chatBusy = false, chatStopFlag = false;
+let chatAbortController = null;
+/* #28 儲存的對話歷史同樣有上限（llm-core 常數：最近 30 則／16000 字，
+   從最舊丟棄、不改寫保留內容）；就地修剪保持文件歷史陣列參照不變。
+   回傳丟棄則數供狀態列提示。 */
+function trimStoredChatHistory(hist) {
+  const trimmed = Llm.trimChatHistory(hist);
+  if (trimmed.dropped > 0)
+    hist.splice(0, hist.length, ...trimmed.history);
+  return trimmed.dropped;
+}
 function renderChatLog(streamingText) {
   const log = $('#ai-chat-log');
   if (!log) return;
@@ -706,16 +738,25 @@ async function sendChat() {
   const statusEl = $('#ai-chat-status');
   if (invalid) { statusEl.textContent = invalid; return; }
   chatBusy = true; chatStopFlag = false;
+  chatAbortController = new AbortController();
+  const abortSignal = chatAbortController.signal;
+  const throwIfStopped = () => {
+    if (chatStopFlag || abortSignal.aborted) throw Llm.chatAbortedError();
+  };
   const hist = chatHistory; // 回覆寫回發問文件，換文件不串話
   const isCurrentHist = () => chatHistory === hist;
   $('#ai-chat-send').disabled = true;
   $('#ai-chat-stop').disabled = false;
   input.value = '';
   hist.push({ role: 'user', content: q });
+  let historyDropped = trimStoredChatHistory(hist);
   if (isCurrentHist()) renderChatLog('');
+  let streamed = '';
   try {
     const ctxInfo = await chatContextText(q, Math.max(4000, cfg.chunkChars * 2)); const ctx = ctxInfo.text;
+    throwIfStopped();
     const search = await webSearchOrNote(q, statusEl);
+    throwIfStopped();
     const searchCtx = Array.isArray(search) && search.length
       ? window.SearchCore.searchContext(search) : '';
     const chatLangSel = $('#ai-chat-lang');
@@ -740,54 +781,78 @@ async function sendChat() {
         }
       } else visionNote = '（' + cap.note + '）';
     }
+    throwIfStopped();
+    historyDropped += built.historyDropped || 0;
+    const historyNote = historyDropped
+      ? '（對話歷史已達上限，僅保留最近 ' + Llm.CHAT_HISTORY_MAX_MESSAGES +
+        ' 則，已移除最舊 ' + historyDropped + ' 則）' : '';
     statusEl.textContent = '生成中（' + engineDescription(cfg) + '）' +
       (built.contextChars ? '，上下文 ' + built.contextChars + ' 字' +
         (built.truncated ? '（已截斷）' : '') + (ctxInfo.note || '') : '，未帶文件上下文') +
-      visionNote + '…';
-    let streamed = '';
+      visionNote + historyNote + '…';
     const onDelta = cfg.stream ? (delta) => {
-      if (chatStopFlag) return;
+      if (chatStopFlag || abortSignal.aborted) return;
       streamed += delta;
       if (isCurrentHist()) renderChatLog(streamed);
     } : null;
     let r;
     try {
-      r = await chatFn(cfg, messages, { onDelta });
+      r = await chatFn(cfg, messages, { onDelta, signal: abortSignal });
     } catch (e) {
-      if (messages === built.messages) throw e;
+      /* 使用者停止：不走視覺退回重送，交外層保留已生成內容 */
+      if (Llm.isChatAbortedError(e) || messages === built.messages) throw e;
       /* 視覺送圖被模型拒絕：退回純文字重送一次，不讓對話直接失敗 */
       statusEl.textContent = '視覺模型拒絕圖片（' + errText(e) +
         '），退回文字/OCR 重新送出…';
       streamed = '';
-      r = await chatFn(cfg, built.messages, { onDelta });
+      r = await chatFn(cfg, built.messages, { onDelta, signal: abortSignal });
       visionNote = '（視覺看圖失敗，已退回文字/OCR）';
     }
-    const reply = (chatStopFlag ? streamed : (r.text || streamed)).trim();
+    const reply = (r.text || streamed).trim();
     hist.push({ role: 'assistant',
       content: (search && search.error
           ? '（上網搜尋失敗：' + search.error + '，以下未經網路查證）\n' : '') +
         reply + (Array.isArray(search) && search.length
-          ? window.SearchCore.citationFooter(search) : '') +
-        (chatStopFlag ? '\n（已停止生成）' : '') });
+          ? window.SearchCore.citationFooter(search) : '') });
+    historyDropped += trimStoredChatHistory(hist);
     if (isCurrentHist()) renderChatLog();
-    statusEl.textContent = chatStopFlag ? '已停止生成。' :
-      '完成（' + engineDescription(cfg) + '）' + (ctxInfo.note || '') + visionNote + '。';
+    statusEl.textContent =
+      '完成（' + engineDescription(cfg) + '）' + (ctxInfo.note || '') + visionNote +
+      (historyDropped
+        ? '（對話歷史已達上限，僅保留最近 ' + Llm.CHAT_HISTORY_MAX_MESSAGES +
+          ' 則，已移除最舊 ' + historyDropped + ' 則）' : '') + '。';
     updateEngineLabel(r.backend);
   } catch (e) {
-    hist.push({ role: 'assistant',
-      content: '（失敗：' + Llm.redactKey(errText(e), cfg.apiKey) + '）' });
-    if (isCurrentHist()) renderChatLog();
-    statusEl.textContent = '對話失敗，請確認引擎設定與模型是否已啟動。';
+    if (Llm.isChatAbortedError(e) || chatStopFlag) {
+      /* 停止生成：請求已真正中止，保留已生成內容，UI 由 finally 復原 */
+      hist.push({ role: 'assistant',
+        content: (streamed.trim() ? streamed.trim() + '\n' : '') + '（已停止生成）' });
+      trimStoredChatHistory(hist);
+      if (isCurrentHist()) renderChatLog();
+      statusEl.textContent = '已停止生成（請求已中止）。';
+    } else {
+      hist.push({ role: 'assistant',
+        content: '（失敗：' + Llm.redactKey(errText(e), cfg.apiKey) + '）' });
+      trimStoredChatHistory(hist);
+      if (isCurrentHist()) renderChatLog();
+      statusEl.textContent = '對話失敗，請確認引擎設定與模型是否已啟動。';
+    }
   } finally {
     chatBusy = false;
+    chatStopFlag = false;
+    chatAbortController = null;
     $('#ai-chat-send').disabled = false;
     $('#ai-chat-stop').disabled = true;
   }
 }
 $('#ai-chat-send').addEventListener('click', sendChat);
 $('#ai-chat-stop').addEventListener('click', () => {
+  if (!chatBusy || chatStopFlag) return;
   chatStopFlag = true;
-  $('#ai-chat-status').textContent = '停止中…（已生成的內容會保留）';
+  $('#ai-chat-stop').disabled = true;
+  $('#ai-chat-status').textContent = '停止中…（正在中止請求，已生成的內容會保留）';
+  /* #28 真正中止：abort 經 chatFn 通知後端關閉 HTTP 連線 */
+  if (chatAbortController) chatAbortController.abort();
 });
 $('#ai-chat-clear').addEventListener('click', () => {
   chatHistory.length = 0;
