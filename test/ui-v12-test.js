@@ -635,13 +635,13 @@ app.whenReady().then(async () => {
     ieControls.styles.length >= 5 && ieControls.hasNum && ieControls.hasFill,
     JSON.stringify(ieControls));
   const ieCanvas = () => centerOf('#ie-canvas');
-  const ieSet = (tool, style, size, fill) => js(`(() => {
+  const ieSet = (tool, style, size, fill, color) => js(`(() => {
     document.querySelector('.ie-tool[data-tool="${tool}"]').click();
     const set = (id, v) => { const el = document.querySelector(id);
       el.value = v; el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true })); };
     if (${JSON.stringify(style)}) set('#ie-arrow-style', ${JSON.stringify(style)});
-    set('#ie-color', '#ff0000');
+    set('#ie-color', ${JSON.stringify(color || '#ff0000')});
     set('#ie-brush-size-num', ${JSON.stringify(String(size))});
     const f = document.querySelector('#ie-fill-on');
     f.checked = ${fill ? 'true' : 'false'};
@@ -669,15 +669,40 @@ app.whenReady().then(async () => {
     ic.left + ic.w * 0.7, ic.top + ic.h * 0.75);
   px = await iePixel(0.5, 0.5);
   check('填滿橢圓中心有填滿色', px[2] > 90, JSON.stringify(px));
-  /* 其餘箭頭形式逐一畫（不例外、畫布有變化） */
-  for (const style of ['hollow', 'double', 'curved', 'thick', 'open']) {
-    await ieSet('arrow', style, 6, style === 'hollow');
-    const before = await js(`document.querySelector('#ie-canvas').toDataURL().length`);
+  /* 其餘箭頭形式逐一畫（不例外、畫布有變化）。
+     #29 flaky 根因：舊版五種形式同色畫在幾乎同一條對角線上（起點還用
+     Math.random），最後畫的 open 箭身/箭頭幾乎被先前 thick 等同色箭頭
+     蓋住，實際只新增十幾~數百像素；又以 toDataURL().length（PNG 壓縮後
+     長度）判有無變化——該長度不單調，畫完可變小甚至剛好不變，於是偶發
+     誤報。繪圖本身在 pointerup 同步完成（image-editor.js onPointerUp），
+     不是時序問題。修法：每種形式用不同顏色+錯開的平行車道（座標固定、
+     不用隨機），並以實際像素差計數判定，waitFor 輪詢到像素差達門檻
+     為止（條件等待，非加長 sleep）。 */
+  const ieArrowLanes = [
+    ['hollow', '#ff0000', 0.08, 0.62],
+    ['double', '#009900', 0.15, 0.69],
+    ['curved', '#0000ff', 0.22, 0.76],
+    ['thick', '#ff00ff', 0.29, 0.83],
+    ['open', '#00aaaa', 0.36, 0.90]
+  ];
+  for (const [style, color, y0, y1] of ieArrowLanes) {
+    await ieSet('arrow', style, 6, style === 'hollow', color);
+    await js(`(() => { const c = document.querySelector('#ie-canvas');
+      window.__ieBefore = c.getContext('2d')
+        .getImageData(0, 0, c.width, c.height).data.slice();
+      window.__ieDiff = () => { const d = c.getContext('2d')
+          .getImageData(0, 0, c.width, c.height).data;
+        const b = window.__ieBefore; let n = 0;
+        for (let i = 0; i < d.length; i += 4)
+          if (Math.abs(d[i] - b[i]) > 16 || Math.abs(d[i + 1] - b[i + 1]) > 16 ||
+              Math.abs(d[i + 2] - b[i + 2]) > 16) n++;
+        return n; }; })()`);
     ic = await ieCanvas();
-    await dragXY(ic.left + ic.w * 0.1, ic.top + ic.h * (0.15 + Math.random() * 0.1),
-      ic.left + ic.w * 0.9, ic.top + ic.h * 0.85);
-    const after = await js(`document.querySelector('#ie-canvas').toDataURL().length`);
-    check('箭頭形式 ' + style + ' 可畫', after !== before, before + '->' + after);
+    await dragXY(ic.left + ic.w * 0.1, ic.top + ic.h * y0,
+      ic.left + ic.w * 0.9, ic.top + ic.h * y1);
+    const drawn = await waitFor('window.__ieDiff() > 100', 3000);
+    check('箭頭形式 ' + style + ' 可畫', drawn,
+      'changedPixels=' + await js('window.__ieDiff()'));
   }
   await clickSel('#ie-apply');
   await sleep(500);
