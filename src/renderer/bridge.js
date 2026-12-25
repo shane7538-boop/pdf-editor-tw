@@ -525,8 +525,13 @@
         if (window.__llmDeltaHandler) window.__llmDeltaHandler({ id: req.id, delta: delta });
       };
       return invoke('llm_chat', {
-        config: req.config, messages: req.messages, onDelta: onDelta
+        config: req.config, messages: req.messages, onDelta: onDelta,
+        requestId: req.id || null
       });
+    },
+    /* #28 停止生成：通知 Rust 後端取消該請求（關閉 HTTP 連線） */
+    llmChatCancel: function (id) {
+      return invoke('llm_chat_cancel', { requestId: id });
     },
     llmTest: function (config) { return invoke('llm_test', { config: config }); },
     onLlmDelta: function (cb) { window.__llmDeltaHandler = cb; },

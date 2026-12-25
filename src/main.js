@@ -323,18 +323,42 @@ ipcMain.handle('rust-engine', async (_e, req) => rustRequest(req || { op: 'ping'
 /* v10 LLM（Electron fallback 版傳輸）：設定由 renderer 偏好設定傳入，
    金鑰只用於 Authorization 標頭，不寫 log、不回傳 renderer 以外之處。
    Tauri 版改走 Rust 後端 command（src-tauri），規格相同。 */
+/* #28 進行中的 LLM 請求：id -> AbortController。renderer 按「停止生成」
+   經 llm-chat-cancel 真正中止主程序的 fetch（連線關閉，後端停止生成），
+   不再只是丟棄後續 delta。中止回 {aborted:true} 而非 throw，避免 IPC
+   把錯誤碼洗掉；renderer 再轉成 chat-aborted 與一般失敗區分。 */
+const llmChatControllers = new Map();
 ipcMain.handle('llm-chat', async (e, req) => {
   const LlmCore = require('./llm-core.js');
   const LlmNode = require('./llm-node.js');
   const cfg = LlmCore.normalizeConfig((req && req.config) || {});
   const id = req && req.id;
-  const r = await LlmNode.chat(cfg, (req && req.messages) || [], {
-    onDelta: (delta) => {
-      if (id && win && !win.isDestroyed())
-        win.webContents.send('llm-delta', { id, delta });
-    }
-  });
-  return { text: r.text, backend: 'js' };
+  const controller = new AbortController();
+  if (id) llmChatControllers.set(id, controller);
+  try {
+    const r = await LlmNode.chat(cfg, (req && req.messages) || [], {
+      signal: controller.signal,
+      onDelta: (delta) => {
+        if (controller.signal.aborted) return;
+        if (id && win && !win.isDestroyed())
+          win.webContents.send('llm-delta', { id, delta });
+      }
+    });
+    return { text: r.text, backend: 'js' };
+  } catch (err) {
+    if (LlmCore.isChatAbortedError(err))
+      return { text: '', backend: 'js', aborted: true };
+    throw err;
+  } finally {
+    if (id && llmChatControllers.get(id) === controller)
+      llmChatControllers.delete(id);
+  }
+});
+ipcMain.handle('llm-chat-cancel', async (_e, id) => {
+  const controller = id && llmChatControllers.get(id);
+  if (!controller) return false;
+  controller.abort();
+  return true;
 });
 ipcMain.handle('llm-test', async (_e, config) => {
   const LlmCore = require('./llm-core.js');

@@ -8,7 +8,12 @@
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+/// #28 使用者停止生成時的錯誤標記（與 llm-core.js CHAT_ABORTED_CODE 同值）。
+/// Tauri command 收到此標記回 {aborted:true}，前端與一般失敗區分。
+pub const CHAT_ABORTED: &str = "chat-aborted";
 
 #[derive(Clone, Debug)]
 pub struct LlmConfig {
@@ -282,8 +287,29 @@ pub fn chat(
     cfg: &LlmConfig,
     messages: &Value,
     timeout: Duration,
-    mut on_delta: impl FnMut(&str),
+    on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
+    chat_cancellable(cfg, messages, timeout, on_delta, &AtomicBool::new(false))
+}
+
+/// #28 可取消版：cancel 旗標被設起後，在下一個串流段落（或非串流讀取
+/// 區塊）檢查點立即丟棄回應 reader、關閉 HTTP 連線，後端（API /
+/// llama-server / Ollama）收到斷線即停止生成，不再只是丟棄 delta；
+/// 中止後不再回呼 on_delta，錯誤回 CHAT_ABORTED 標記。送出前已取消
+/// 則完全不發請求。限制：ureq 阻塞式讀取無法在「尚未收到任何位元組」
+/// 時即時打斷，取消會在收到回應標頭／下一段串流時生效並關閉連線；
+/// 串流模式（預設）下即下一個 token 的時間內生效。
+pub fn chat_cancellable(
+    cfg: &LlmConfig,
+    messages: &Value,
+    timeout: Duration,
+    mut on_delta: impl FnMut(&str),
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let cancelled = || cancel.load(Ordering::SeqCst);
+    if cancelled() {
+        return Err(CHAT_ABORTED.to_string());
+    }
     if let Some(err) = validate_config(cfg) {
         return Err(err);
     }
@@ -300,8 +326,17 @@ pub fn chat(
         req = req.set("Authorization", &format!("Bearer {}", cfg.api_key));
     }
     let resp = match req.send_string(&body.to_string()) {
-        Ok(r) => r,
+        Ok(r) => {
+            if cancelled() {
+                // 丟棄 resp 即關閉連線，後端停止生成
+                return Err(CHAT_ABORTED.to_string());
+            }
+            r
+        }
         Err(ureq::Error::Status(status, r)) => {
+            if cancelled() {
+                return Err(CHAT_ABORTED.to_string());
+            }
             let mut text = String::new();
             let _ = r.into_reader().take(8192).read_to_string(&mut text);
             let detail = serde_json::from_str::<Value>(&text)
@@ -316,26 +351,62 @@ pub fn chat(
             return Err(friendly_error(cfg, Some(status), &detail));
         }
         Err(ureq::Error::Transport(t)) => {
+            if cancelled() {
+                return Err(CHAT_ABORTED.to_string());
+            }
             return Err(friendly_error(cfg, None, &t.to_string()));
         }
     };
     let content_type = resp.header("content-type").unwrap_or("").to_string();
     if cfg.stream && !content_type.contains("application/json") {
-        let reader = BufReader::new(resp.into_reader());
+        let mut reader = BufReader::new(resp.into_reader());
         let mut full = String::new();
-        for line in reader.lines() {
-            let line = line.map_err(|e| friendly_error(cfg, None, &e.to_string()))?;
+        loop {
+            if cancelled() {
+                // 丟棄 reader 關閉連線；已取消不再回呼 delta
+                return Err(CHAT_ABORTED.to_string());
+            }
+            let mut line = String::new();
+            let n = reader
+                .read_line(&mut line)
+                .map_err(|e| friendly_error(cfg, None, &e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            // 讀到一段後先檢查取消，再決定是否回呼，避免停止後還累積
+            if cancelled() {
+                return Err(CHAT_ABORTED.to_string());
+            }
             if let Some(delta) = parse_stream_line(&cfg.engine, &line) {
                 full.push_str(&delta);
                 on_delta(&delta);
             }
         }
+        if cancelled() {
+            return Err(CHAT_ABORTED.to_string());
+        }
         Ok(full)
     } else {
-        let mut text = String::new();
-        resp.into_reader()
-            .read_to_string(&mut text)
-            .map_err(|e| friendly_error(cfg, None, &e.to_string()))?;
+        // 非串流：分塊讀取並在每塊檢查取消，取消即丟棄 reader 關閉連線
+        let mut reader = resp.into_reader();
+        let mut bytes: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            if cancelled() {
+                return Err(CHAT_ABORTED.to_string());
+            }
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| friendly_error(cfg, None, &e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        if cancelled() {
+            return Err(CHAT_ABORTED.to_string());
+        }
+        let text = String::from_utf8_lossy(&bytes).into_owned();
         let json: Value = serde_json::from_str(&text).map_err(|_| {
             "LLM 服務回應格式無法解析（非 JSON），請確認 base URL / 端點指向相容的 chat 介面。"
                 .to_string()
@@ -505,6 +576,7 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::net::TcpListener;
+    use std::sync::Arc;
     use std::thread;
 
     /// 啟動一次性 mock HTTP server，回傳 base URL 與收到的請求（含標頭）。
@@ -650,6 +722,117 @@ mod tests {
         .unwrap_err();
         assert!(err.contains("連不上本機 Ollama"), "{}", err);
         assert!(err.contains("ollama pull"), "{}", err);
+    }
+
+    #[test]
+    fn chat_cancelled_before_send_makes_no_request() {
+        // #28：送出前已取消 -> 直接回 chat-aborted，完全不連線
+        // （端點指向無人監聽的 port，若有發請求會是連不上錯誤而非中止）
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let cfg = ollama_cfg(&format!("http://127.0.0.1:{}", port));
+        let cancel = AtomicBool::new(true);
+        let err = chat_cancellable(
+            &cfg,
+            &json!([{ "role": "user", "content": "hi" }]),
+            Duration::from_secs(10),
+            |_| panic!("取消後不應回呼 delta"),
+            &cancel,
+        )
+        .unwrap_err();
+        assert_eq!(err, CHAT_ABORTED);
+    }
+
+    #[test]
+    fn chat_cancel_during_stream_closes_connection() {
+        // #28：串流中取消 -> 下一段檢查即關閉連線、停止回呼 delta。
+        // mock server 送第一段後等 client 斷線：讀到 EOF/錯誤即證明
+        // 連線被關閉（後端據此停止生成），而非 client 默默丟棄 delta。
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 65536];
+            let mut req = String::new();
+            loop {
+                let n = stream.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                req.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if let Some(pos) = req.find("\r\n\r\n") {
+                    let headers = req[..pos].to_lowercase();
+                    let want: usize = headers
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    if req.len() - (pos + 4) >= want {
+                        break;
+                    }
+                }
+            }
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n\
+                        Transfer-Encoding: chunked\r\n\r\n";
+            let _ = stream.write_all(head.as_bytes());
+            let line1 = "{\"message\":{\"role\":\"assistant\",\"content\":\"第一段\"},\"done\":false}\n";
+            let _ = stream.write_all(format!("{:x}\r\n{}\r\n", line1.len(), line1).as_bytes());
+            let _ = stream.flush();
+            // 等 client 取消並關閉連線；期間持續送段落，斷線後寫入/讀取失敗
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut closed = false;
+            for _ in 0..50 {
+                let line = "{\"message\":{\"role\":\"assistant\",\"content\":\"後續\"},\"done\":false}\n";
+                if stream
+                    .write_all(format!("{:x}\r\n{}\r\n", line.len(), line).as_bytes())
+                    .is_err()
+                {
+                    closed = true;
+                    break;
+                }
+                let _ = stream.flush();
+                thread::sleep(Duration::from_millis(50));
+                let mut b = [0u8; 1];
+                match stream.read(&mut b) {
+                    Ok(0) => {
+                        closed = true;
+                        break;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut => {}
+                    Err(_) => {
+                        closed = true;
+                        break;
+                    }
+                    Ok(_) => {}
+                }
+            }
+            closed
+        });
+        let cfg = ollama_cfg(&format!("http://127.0.0.1:{}", port));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_in_delta = cancel.clone();
+        let mut deltas: Vec<String> = Vec::new();
+        let err = chat_cancellable(
+            &cfg,
+            &json!([{ "role": "user", "content": "hi" }]),
+            Duration::from_secs(10),
+            |d| {
+                deltas.push(d.to_string());
+                // 收到第一段就模擬使用者按「停止生成」
+                cancel_in_delta.store(true, Ordering::SeqCst);
+            },
+            &cancel,
+        )
+        .unwrap_err();
+        assert_eq!(err, CHAT_ABORTED);
+        assert_eq!(deltas, vec!["第一段".to_string()], "停止後不再累積 delta");
+        assert!(server.join().unwrap(), "server 應看到連線被關閉");
     }
 
     #[test]

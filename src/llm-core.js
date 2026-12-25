@@ -443,8 +443,68 @@
     return raw || 'LLM 呼叫失敗（未知錯誤）。';
   }
 
+  /* ---------- #28 AI 對話歷史上限與中止判準 ----------
+     策略（常數在此，renderer 儲存與送出共用同一套）：
+     - system 訊息由 buildChatMessages 每次重組，永遠保留、不計入上限；
+     - user/assistant 歷史最多保留最近 CHAT_HISTORY_MAX_MESSAGES 則
+       且總字元數不超過 CHAT_HISTORY_MAX_CHARS，超過從最舊的開始丟棄；
+     - 丟棄後若開頭剩孤兒 assistant（其 user 已被丟棄）一併丟棄，
+       但最後一則（目前問題）永遠保留；
+     - 送出時（truncateOversize）若保留的內容仍超字元上限（例如單則
+       問題本身超長），由最舊保留訊息起截斷並加註明，確保送出量有界；
+       儲存時不截斷內容，只丟棄舊訊息，畫面紀錄不被改寫。 */
+  var CHAT_HISTORY_MAX_MESSAGES = 30;
+  var CHAT_HISTORY_MAX_CHARS = 16000;
+  var CHAT_ABORTED_CODE = 'chat-aborted';
+  function chatAbortedError() {
+    var e = new Error('已停止生成（' + CHAT_ABORTED_CODE + '）');
+    e.name = 'AbortError';
+    e.code = CHAT_ABORTED_CODE;
+    return e;
+  }
+  function isChatAbortedError(err) {
+    if (!err) return false;
+    if (err.code === CHAT_ABORTED_CODE || err.name === 'AbortError') return true;
+    var s = typeof err === 'string' ? err : String(err.message || err || '');
+    return s.indexOf(CHAT_ABORTED_CODE) >= 0;
+  }
+  /* trimChatHistory(history, opts) -> {history, dropped, truncated, chars}
+     opts: {maxMessages, maxChars, truncateOversize}。回新陣列，不改原陣列。 */
+  function trimChatHistory(history, opts) {
+    opts = opts || {};
+    var maxMessages = Math.max(1, opts.maxMessages || CHAT_HISTORY_MAX_MESSAGES);
+    var maxChars = Math.max(200, opts.maxChars || CHAT_HISTORY_MAX_CHARS);
+    var kept = (history || []).filter(function (m) {
+      return m && (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string' && m.content.trim();
+    }).map(function (m) { return { role: m.role, content: m.content }; });
+    var validCount = kept.length;
+    var chars = function () {
+      return kept.reduce(function (n, m) { return n + m.content.length; }, 0);
+    };
+    while (kept.length > 1 &&
+        (kept.length > maxMessages || chars() > maxChars))
+      kept.shift();
+    while (kept.length > 1 && kept[0].role === 'assistant') kept.shift();
+    var truncated = false;
+    if (opts.truncateOversize && chars() > maxChars) {
+      var note = '\n…（歷史過長已截斷）';
+      for (var i = 0; i < kept.length && chars() > maxChars; i++) {
+        var over = chars() - maxChars;
+        var cutTo = Math.max(0, kept[i].content.length - over - note.length);
+        kept[i] = { role: kept[i].role,
+          content: kept[i].content.slice(0, cutTo) + note };
+        truncated = true;
+      }
+    }
+    return { history: kept, dropped: validCount - kept.length,
+      truncated: truncated, chars: chars() };
+  }
+
   /* AI 對話：組多輪 messages。history=[{role,content}...]，
-     contextText 為文件上下文（可空），過長截斷並在 system 註明。 */
+     contextText 為文件上下文（可空），過長截斷並在 system 註明。
+     歷史依上方上限截斷（保留 system 與最近訊息），回傳
+     historyDropped/historyTruncated 供介面誠實提示。 */
   function buildChatMessages(history, contextText, langCode, maxContextChars) {
     var lang = languageLabel(langCode);
     var max = Math.max(1000, maxContextChars || 12000);
@@ -456,13 +516,16 @@
     if (ctx) system += '下方【文件內容】就是使用者目前開啟的文件（可能含 OCR 辨識文字），' +
       '直接根據它回答，不要要求使用者再提供文件。';
     if (ctx) system += '\n\n【文件內容' + (truncated ? '（過長已截斷）' : '') + '】\n' + ctx;
+    var trimmed = trimChatHistory(history, { truncateOversize: true });
+    if (trimmed.dropped > 0)
+      system += '\n（對話歷史已達上限，僅保留最近 ' + trimmed.history.length +
+        ' 則，更早的 ' + trimmed.dropped + ' 則未送出。）';
     var msgs = [{ role: 'system', content: system }];
-    (history || []).forEach(function (m) {
-      if (m && (m.role === 'user' || m.role === 'assistant') &&
-          typeof m.content === 'string' && m.content.trim())
-        msgs.push({ role: m.role, content: m.content });
-    });
-    return { messages: msgs, truncated: truncated, contextChars: ctx.length };
+    trimmed.history.forEach(function (m) { msgs.push(m); });
+    return { messages: msgs, truncated: truncated, contextChars: ctx.length,
+      historyDropped: trimmed.dropped,
+      historyTruncated: trimmed.truncated,
+      historyChars: trimmed.chars };
   }
 
   /* #72 視覺看圖：模型名是否多模態（與 model-manager 同判準） */
@@ -650,6 +713,12 @@
     mergeSummaryMessages: mergeSummaryMessages, translateMessages: translateMessages,
     summarize: summarize, translate: translate,
     buildChatMessages: buildChatMessages,
+    CHAT_HISTORY_MAX_MESSAGES: CHAT_HISTORY_MAX_MESSAGES,
+    CHAT_HISTORY_MAX_CHARS: CHAT_HISTORY_MAX_CHARS,
+    CHAT_ABORTED_CODE: CHAT_ABORTED_CODE,
+    trimChatHistory: trimChatHistory,
+    chatAbortedError: chatAbortedError,
+    isChatAbortedError: isChatAbortedError,
     isVisionModelName: isVisionModelName, attachImages: attachImages,
     layoutLinesText: layoutLinesText,
     expandQueryTerms: expandQueryTerms, scorePageText: scorePageText,

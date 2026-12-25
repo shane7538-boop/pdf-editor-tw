@@ -12,6 +12,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::rust_engine,
             commands::llm_chat,
+            commands::llm_chat_cancel,
             commands::llm_test,
             commands::read_file_base64,
             commands::write_file_base64,

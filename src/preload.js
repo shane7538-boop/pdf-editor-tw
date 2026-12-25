@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   rustEngine: (req) => ipcRenderer.invoke('rust-engine', req),
   llmChat: (req) => ipcRenderer.invoke('llm-chat', req),
+  llmChatCancel: (id) => ipcRenderer.invoke('llm-chat-cancel', id),
   llmTest: (config) => ipcRenderer.invoke('llm-test', config),
   onLlmDelta: (cb) => ipcRenderer.on('llm-delta', (_e, p) => cb(p)),
   hfSearch: (opts) => ipcRenderer.invoke('model-search', opts || {}),

@@ -7,7 +7,10 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use pdf_editor_core_lib::{llm, models, ocr, office, ops, protect, scanner, util, web};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::Manager;
@@ -22,23 +25,75 @@ pub fn rust_engine(req: Value) -> Value {
         .unwrap_or_else(|_| json!({ "error": "rust core 回應解析失敗" }))
 }
 
+/// #28 進行中的 LLM 請求取消旗標：request_id -> 旗標。
+/// 前端按「停止生成」經 llm_chat_cancel 設旗標，串流迴圈檢查後
+/// 關閉 HTTP 連線，後端停止生成（與 Electron AbortController 等效）。
+fn llm_cancel_flags() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
+    static FLAGS: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+    FLAGS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 /// LLM chat（兩引擎，串流 delta 經 Channel 回前端）。
 /// 金鑰只在 config 內傳到本機後端並放進 Authorization 標頭，不寫 log。
+/// 使用者停止生成回 {aborted:true}（不 throw），前端與一般失敗區分。
 #[tauri::command]
 pub async fn llm_chat(
     config: Value,
     messages: Value,
     on_delta: Channel<String>,
+    request_id: Option<String>,
 ) -> Result<Value, String> {
     let cfg = llm::normalize_config(&config);
-    let text = tauri::async_runtime::spawn_blocking(move || {
-        llm::chat(&cfg, &messages, Duration::from_secs(300), |delta| {
-            let _ = on_delta.send(delta.to_string());
-        })
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Some(id) = &request_id {
+        if let Ok(mut map) = llm_cancel_flags().lock() {
+            map.insert(id.clone(), cancel.clone());
+        }
+    }
+    let cancel_for_task = cancel.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        llm::chat_cancellable(
+            &cfg,
+            &messages,
+            Duration::from_secs(300),
+            |delta| {
+                let _ = on_delta.send(delta.to_string());
+            },
+            &cancel_for_task,
+        )
     })
     .await
-    .map_err(|e| format!("LLM 工作執行失敗：{}", e))??;
-    Ok(json!({ "text": text, "backend": "rust" }))
+    .map_err(|e| format!("LLM 工作執行失敗：{}", e));
+    if let Some(id) = &request_id {
+        if let Ok(mut map) = llm_cancel_flags().lock() {
+            if map
+                .get(id)
+                .map(|f| Arc::ptr_eq(f, &cancel))
+                .unwrap_or(false)
+            {
+                map.remove(id);
+            }
+        }
+    }
+    match result? {
+        Ok(text) => Ok(json!({ "text": text, "backend": "rust" })),
+        Err(e) if e == llm::CHAT_ABORTED => {
+            Ok(json!({ "text": "", "backend": "rust", "aborted": true }))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// #28 停止生成：設取消旗標，回是否找到進行中的請求。
+#[tauri::command]
+pub fn llm_chat_cancel(request_id: String) -> bool {
+    if let Ok(map) = llm_cancel_flags().lock() {
+        if let Some(flag) = map.get(&request_id) {
+            flag.store(true, Ordering::SeqCst);
+            return true;
+        }
+    }
+    false
 }
 
 #[tauri::command]
