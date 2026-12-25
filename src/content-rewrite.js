@@ -181,8 +181,25 @@
       };
       ops.push(op);
       switch (t.value) {
-        case 'q': stack.push(ctm.slice()); break;
-        case 'Q': ctm = stack.pop() || IDENT.slice(); break;
+        case 'q':
+          /* 圖形狀態堆疊含文字狀態（Tc/Tw/Tz/TL/Tf 字級/Ts）：
+             只存 CTM 會讓 Q 後的文字仍套用 q 內間距/縮放/字級，
+             墨跡範圍與前進量全算錯（審查 B3）。文字矩陣不在
+             圖形狀態內，不存不還原。 */
+          stack.push({ ctm: ctm.slice(), charSpace: charSpace,
+            wordSpace: wordSpace, hScale: hScale, leading: leading,
+            fontSize: fontSize, rise: rise, lastCm: lastCm });
+          break;
+        case 'Q': {
+          var saved = stack.pop();
+          if (saved) {
+            ctm = saved.ctm; charSpace = saved.charSpace;
+            wordSpace = saved.wordSpace; hScale = saved.hScale;
+            leading = saved.leading; fontSize = saved.fontSize;
+            rise = saved.rise; lastCm = saved.lastCm;
+          } else ctm = IDENT.slice();
+          break;
+        }
         case 'cm':
           if (nums.length >= 6) { ctm = mul(ctm, nums.slice(0, 6)); lastCm = op; }
           break;
@@ -243,6 +260,11 @@
         };
         op.origin = origin;
         op.hasInk = adv.hasInk;
+        /* 刪除時等量前進替代用（審查 B1）：記前進量與當下字級/
+           水平縮放，改寫端換算成無字形 TJ 調整數值。 */
+        op.advance = adv.advance;
+        op.showFontSize = fontSize;
+        op.showHScale = hScale;
         op.textBbox = bboxOf(adv.inkStart, adv.inkEnd);
         op.textFullBbox = bboxOf(0, adv.advance);
         op.effSize = fontSize * Math.hypot(yVec[0], yVec[1]);
@@ -272,6 +294,38 @@
     return pt[0] >= r.x - padX && pt[0] <= r.x + r.w + padX &&
       pt[1] >= r.y - padY && pt[1] <= r.y + r.h + padY;
   }
+  function fmtNum(v) {
+    var s = (Math.round(v * 1000) / 1000).toString();
+    return s === '-0' ? '0' : s;
+  }
+  /* 刪除文字運算子的等量前進替代（審查 B1）：同行後續運算子的
+     原點靠前一個運算子的前進量定位，整段移除會讓倖存文字左移
+     （擦前段、後段跟著跑位）。改放無字形的 TJ 調整數值：
+     [n] TJ 的前進量 = -n/1000 × 字級 × Tz/100（無字元故不含
+     Tc/Tw），反解 n 使前進量與原運算子估計值相等；TJ 只動
+     文字矩陣不動行矩陣，後續 T* 仍回行首。' 與 " 還含換行
+     （及 " 的 Tw/Tc 設定），替代時一併保留。 */
+  function advanceReplacement(op) {
+    var prefix = '', statePrefix = '';
+    if (op.name === '"') {
+      var nums = op.operands.filter(function (o) { return o.type === 'number'; })
+        .map(function (o) { return o.value; });
+      if (nums.length >= 2)
+        statePrefix = fmtNum(nums[0]) + ' Tw ' + fmtNum(nums[1]) + ' Tc ';
+      prefix = statePrefix + 'T* ';
+    } else if (op.name === "'") prefix = 'T* ';
+    var adv = op.advance || 0;
+    if (!adv) return prefix.trim();
+    var denom = (op.showFontSize || 0) * (op.showHScale || 0);
+    if (!denom) {
+      /* 字級或水平縮放為 0 時 TJ 無法前進（前進量只剩 Tc/Tw），
+         退而以 Tm 直接定位到原運算子結束處的文字矩陣（已含
+         ' / " 的換行，不再加 T*）。 */
+      var m = op.textMat || IDENT;
+      return statePrefix + m.map(fmtNum).join(' ') + ' Tm';
+    }
+    return prefix + '[' + fmtNum(-adv * 100000 / denom) + '] TJ';
+  }
   function placementRect(ctm) {
     var corners = [[0, 0], [1, 0], [0, 1], [1, 1]].map(function (p) { return apply(ctm, p[0], p[1]); });
     var xs = corners.map(function (p) { return p[0]; }), ys = corners.map(function (p) { return p[1]; });
@@ -290,7 +344,7 @@
     var eraseRects = opts.eraseRects || [];
     var adjusts = opts.imageAdjusts || [];
     var ops = parseOps(content);
-    var removals = [], replacements = [];
+    var replacements = [];
     var erasedPerRect = eraseRects.map(function () { return 0; });
     var remainingPerRect = eraseRects.map(function () { return 0; });
     var placements = [], adjusted = [];
@@ -310,21 +364,33 @@
           if (erasedBy >= 0) continue;
           var effSize = op.effSize ||
             op.fontSize * Math.hypot(op.lineMat[2], op.lineMat[3]);
-          /* 原點命中也要墨跡大致塞得進框：長行起點在小框內時
-             整行刪除會連鄰欄未譯文字一起消失，改記殘留用遮蓋。 */
-          var originHit = inRect(pt, r, 3,
-            Math.max(4, (effSize || op.fontSize) * 0.45)) &&
-            bbox.w <= r.w * 1.8 && bbox.h <= Math.max(r.h, effSize || 0) * 2.5;
-          /* 墨跡判定（#151）：墨跡大半落在框內就刪——原點在框外
-             （字串前塞空白定位）也刪得到；只重疊一小部分（長行
-             只有一段被譯）不刪整行，改記 remaining 由遮蓋處理，
-             不得把同行未譯的鄰欄文字一起刪掉。 */
-          var inkHit = op.hasInk && inter.area >= bboxArea * 0.5 &&
-            inter.h >= bbox.h * 0.5;
+          /* 刪除門檻收緊（審查 B4）：舊門檻（墨跡重疊五成、原點
+             命中且寬度不超過框寬 1.8 倍）會把延伸到框外鄰欄的
+             未譯文字整段刪掉。改為墨跡水平方向須幾乎全在框內
+             才刪（只容許寬度估計誤差的容差，垂直容許下降部
+             超出框底）；不夠就記 remaining 由遮蓋處理，
+             寧可遮蓋不可誤刪鄰欄。 */
+          var tolX = Math.max(2, Math.min(6,
+            (effSize || op.fontSize || 0) * 0.35));
+          var contained = inter.w >= bbox.w - tolX &&
+            inter.h >= bbox.h * 0.6 && inter.area >= bboxArea * 0.55;
+          /* 原點命中：原點貼近框內、且墨跡左右緣不超出框外
+             容差（鄰欄文字起點在框緣、字身在框外者不刪）。 */
+          var originHit = inRect(pt, r, 1.5,
+            Math.max(3, (effSize || op.fontSize) * 0.3)) &&
+            bbox.x >= r.x - tolX && bbox.x + bbox.w <= r.x + r.w + tolX &&
+            bbox.w <= r.w + tolX * 2 &&
+            bbox.h <= Math.max(r.h, effSize || 0) * 1.6 &&
+            (!op.hasInk || contained);
+          /* 墨跡判定（#151）：原點在框外（字串前塞空白定位）但
+             墨跡幾乎全在框內也刪得到。 */
+          var inkHit = op.hasInk && contained;
           if (originHit || inkHit) erasedBy = ri;
         }
         if (erasedBy >= 0) {
-          removals.push([op.start, op.end]);
+          /* 不整段移除：換等量前進替代，同行倖存文字不位移（B1） */
+          replacements.push({ start: op.start, end: op.end,
+            text: advanceReplacement(op) });
           erasedPerRect[erasedBy]++;
         } else {
           overlaps.forEach(function (ri2) { remainingPerRect[ri2]++; });
@@ -359,8 +425,7 @@
         });
       }
     });
-    var edits = removals.map(function (r) { return { start: r[0], end: r[1], text: '' }; })
-      .concat(replacements)
+    var edits = replacements.slice()
       .sort(function (a, b) { return b.start - a.start; });
     var out = content;
     edits.forEach(function (e) { out = out.slice(0, e.start) + e.text + out.slice(e.end); });

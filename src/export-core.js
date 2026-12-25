@@ -1220,30 +1220,57 @@
       w: Math.max.apply(null, xs) - Math.min.apply(null, xs),
       h: Math.max.apply(null, ys) - Math.min.apply(null, ys) };
   }
-  function markFormTextRemaining(out, placements, xobjects, eraseRects,
+  /* xobjectDicts：由內而外的 XObject 字典鏈（form 自身 Resources
+     優先，查不到退回外層 form／頁面 Resources——巢狀 form 常不帶
+     Resources，名稱要靠頁面字典解析，審查 B2）。
+     Fail-closed（審查 B2）：查不到物件、Subtype 無法確認為
+     Image/Form、解碼失敗、巢狀過深或循環引用時，一律記殘留，
+     呼叫端保留遮蓋並警告；只有確認是 Image 或已完整解析 form
+     且墨跡不重疊時才不記。寧可多畫遮蓋，不可誤判全刪成功。 */
+  function markFormTextRemaining(out, placements, xobjectDicts, eraseRects,
       eraseRectAnn, remainingPerAnn, PDFLib, depth, seen) {
-    if (!placements || !xobjects || depth > 5) return;
+    if (!placements || !placements.length) return;
+    var markAll = function () {
+      var done = {};
+      eraseRectAnn.forEach(function (ai) {
+        if (!done[ai]) { done[ai] = true; remainingPerAnn[ai]++; }
+      });
+    };
+    if (depth > 5) { markAll(); return; }
     placements.forEach(function (pl) {
+      try {
       var ref = null;
-      try { ref = xobjects.get(PDFLib.PDFName.of(pl.name)); } catch (e) { /* */ }
-      if (!ref) return;
-      var key = String(ref);
-      if (seen[key]) return; // 循環引用防護（只擋巢狀路徑上的重複）
+      (xobjectDicts || []).forEach(function (dict) {
+        if (ref || !dict || !dict.get) return;
+        try { ref = dict.get(PDFLib.PDFName.of(pl.name)); } catch (e) { /* */ }
+      });
+      if (!ref) { markAll(); return; }
       var stream = out.context.lookup(ref);
-      if (!stream || !stream.dict) return;
-      var subtype = stream.dict.get(PDFLib.PDFName.of('Subtype'));
-      if (!subtype || subtype.toString() !== '/Form') return;
+      if (!stream || !stream.dict) { markAll(); return; }
+      /* Subtype 可能是間接物件，須 lookup 後再判（審查 B2） */
+      var subtypeObj = stream.dict.get(PDFLib.PDFName.of('Subtype'));
+      var subtype = subtypeObj ? out.context.lookup(subtypeObj) : null;
+      var subtypeStr = subtype ? subtype.toString() : '';
+      if (subtypeStr === '/Image') return; // 確認是圖片，無文字
+      if (subtypeStr !== '/Form') { markAll(); return; }
+      var key = String(ref);
+      if (seen[key]) { markAll(); return; } // 循環引用：深層文字查不完
       var text = streamLatin1(out, stream, PDFLib);
-      if (text == null || !ContentRewrite.parseOps) return;
+      if (text == null || !ContentRewrite.parseOps) { markAll(); return; }
       var matrix = [1, 0, 0, 1, 0, 0];
       var mObj = stream.dict.get(PDFLib.PDFName.of('Matrix'));
       if (mObj) {
         var mArr = out.context.lookup(mObj);
-        if (mArr && mArr.asArray && mArr.asArray().length >= 6)
-          matrix = mArr.asArray().map(function (n) {
-            var v = out.context.lookup(n);
-            return v && v.asNumber ? v.asNumber() : 0;
-          });
+        if (!mArr || !mArr.asArray || mArr.asArray().length < 6) {
+          markAll(); return; // Matrix 查不到：墨跡位置不可信
+        }
+        var badMatrix = false;
+        matrix = mArr.asArray().slice(0, 6).map(function (n) {
+          var v = out.context.lookup(n);
+          if (!v || !v.asNumber) { badMatrix = true; return 0; }
+          return v.asNumber();
+        });
+        if (badMatrix) { markAll(); return; }
       }
       var toPage = matMul(pl.ctm || [1, 0, 0, 1, 0, 0], matrix);
       var ops = ContentRewrite.parseOps(text);
@@ -1266,14 +1293,20 @@
         });
       });
       if (nested.length) {
-        var resObj = stream.dict.get(PDFLib.PDFName.of('Resources'));
-        var res = resObj ? out.context.lookup(resObj) : null;
-        var nestedXo = res && res.lookup
-          ? res.lookup(PDFLib.PDFName.of('XObject')) : null;
+        var nestedXo = null;
+        try {
+          var resObj = stream.dict.get(PDFLib.PDFName.of('Resources'));
+          var res = resObj ? out.context.lookup(resObj) : null;
+          nestedXo = res && res.lookup
+            ? res.lookup(PDFLib.PDFName.of('XObject')) : null;
+        } catch (e) { nestedXo = null; }
         var seen2 = Object.assign({}, seen); seen2[key] = true;
-        markFormTextRemaining(out, nested, nestedXo, eraseRects,
+        /* 自身 Resources 查不到時退回外層字典鏈（審查 B2） */
+        markFormTextRemaining(out, nested,
+          [nestedXo].concat(xobjectDicts || []), eraseRects,
           eraseRectAnn, remainingPerAnn, PDFLib, depth + 1, seen2);
       }
+      } catch (e) { markAll(); }
     });
   }
 
@@ -1315,10 +1348,19 @@
     var placements = [];
     var vectorOffset = 0, vectorApplied = 0;
     for (var ri = 0; ri < refs.length; ri++) {
-      var stream = out.context.lookup(refs[ri]);
-      if (!stream || !PDFLib.decodePDFRawStream) continue;
-      var decoded;
-      try { decoded = PDFLib.decodePDFRawStream(stream).decode(); } catch (e) { continue; }
+      var stream = null;
+      try { stream = out.context.lookup(refs[ri]); } catch (e) { stream = null; }
+      var decoded = null;
+      if (stream && PDFLib.decodePDFRawStream) {
+        try { decoded = PDFLib.decodePDFRawStream(stream).decode(); }
+        catch (e) { decoded = null; }
+      }
+      if (!decoded) {
+        /* 內容串流解不開：無法確認舊文字已刪光，記殘留保留
+           遮蓋警告（fail-closed，審查 B2），不可當作沒事。 */
+        eraseAnns.forEach(function (a, ai) { remainingPerAnn[ai]++; });
+        continue;
+      }
       var text = '';
       for (var bi = 0; bi < decoded.length; bi += 8192) {
         text += String.fromCharCode.apply(null, decoded.subarray(bi, bi + 8192));
@@ -1359,10 +1401,13 @@
         ' 個向量形狀編輯無法套用到內容串流（可能在表單物件內），已略過。');
     }
     result.vectorApplied = vectorApplied;
-    var resources = page.node.Resources();
-    var xobjects = resources && resources.lookup(PDFLib.PDFName.of('XObject'));
+    var xobjects = null;
+    try {
+      var resources = page.node.Resources();
+      xobjects = resources && resources.lookup(PDFLib.PDFName.of('XObject'));
+    } catch (e) { xobjects = null; }
     if (eraseAnns.length)
-      markFormTextRemaining(out, placements, xobjects, eraseRects,
+      markFormTextRemaining(out, placements, [xobjects], eraseRects,
         eraseRectAnn, remainingPerAnn, PDFLib, 0, {});
     eraseAnns.forEach(function (a, i) {
       if (erasedPerRect[i] > 0 && remainingPerAnn[i] === 0)
