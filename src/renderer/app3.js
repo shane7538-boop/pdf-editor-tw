@@ -696,29 +696,81 @@ const v3actions = {
   v3PanZoom: async () => {
     if (!B.needDoc()) return;
     let panel = $('#panzoom');
-    if (panel) { panel.remove(); return; }
+    if (panel) { if (panel._pzCleanup) panel._pzCleanup(); panel.remove(); return; }
     panel = document.createElement('div');
     panel.id = 'panzoom';
-    panel.innerHTML = '<div class="pz-head">平移縮放 <button id="pz-close">✕</button></div>' +
+    panel.innerHTML = '<div class="pz-head"><span id="pz-title">平移縮放</span> ' +
+      '<button id="pz-close">✕</button></div>' +
       '<canvas id="pz-canvas" width="220" height="300"></canvas>' +
       '<div class="row"><button id="pz-out">－</button><button id="pz-in">＋</button>' +
       '<span class="hint">點縮圖跳到該位置並放大</span></div>';
     document.body.appendChild(panel);
-    $('#pz-close').addEventListener('click', () => panel.remove());
+    const canvas = $('#pz-canvas');
+    /* #144：舊版只在開啟時渲染一次，換頁/翻譯取代後預覽停在舊頁。
+       改為 pdf-nav 立即重繪＋定時比對內容簽章（註解/翻譯/切文件），
+       預覽合成註解，與主畫面看到的一致；token 防快速換頁競態。 */
+    let renderToken = 0, lastSig = '';
+    const signature = () => {
+      const pg = B.pages[B.current];
+      if (!pg) return 'none';
+      return [B.activeDocId, B.current, B.pages.length, pg.src, pg.srcIndex,
+        pg.rot || 0, pg.blank ? 1 : 0, pg.imageDataUrl ? pg.imageDataUrl.length : 0,
+        (pg.anns || []).map(a => [a.id, a.type, a.x, a.y, a.yTop, a.w, a.h,
+          a.color, a.bg, a.text].join(',')).join(';')].join('|');
+    };
+    const renderPreview = async () => {
+      const token = ++renderToken;
+      const pg = B.pages[B.current];
+      const title = $('#pz-title');
+      if (!pg) {
+        if (title) title.textContent = '平移縮放（無文件）';
+        const ctx0 = canvas.getContext('2d');
+        ctx0.fillStyle = '#fff'; ctx0.fillRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      if (title) title.textContent = '平移縮放（第 ' + (B.current + 1) + ' 頁）';
+      const size = pageSizeOf(pg);
+      const renderScale = 220 / size.w;
+      canvas.width = 220;
+      canvas.height = Math.max(1, Math.round(220 * size.h / size.w));
+      try {
+        const { canvas: pageCanvas } = await B.renderPageToCanvas(pg, renderScale);
+        if (token !== renderToken || !document.body.contains(panel)) return;
+        const annCanvas = document.createElement('canvas');
+        annCanvas.width = pageCanvas.width; annCanvas.height = pageCanvas.height;
+        /* style 尺寸＝像素尺寸使 drawAnnsToCanvas 的 dpr=1，
+           座標已含 renderScale，不可再除一次（會雙重縮小） */
+        annCanvas.style.width = pageCanvas.width + 'px';
+        annCanvas.style.height = pageCanvas.height + 'px';
+        const keepSel = B.selectedId; B.selectedId = null; /* 預覽不畫選取框 */
+        try { B.drawAnnsToCanvas(annCanvas, B.current, renderScale); }
+        finally { B.selectedId = keepSel; }
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(pageCanvas, 0, 0, canvas.width, canvas.height);
+        ctx.drawImage(annCanvas, 0, 0, canvas.width, canvas.height);
+      } catch (e) { /* 渲染失敗保留舊預覽，下次換頁再試 */ }
+    };
+    const onNav = () => { lastSig = signature(); renderPreview(); };
+    const timer = setInterval(() => {
+      if (!document.body.contains(panel)) { clearInterval(timer); return; }
+      const sig = signature();
+      if (sig !== lastSig) { lastSig = sig; renderPreview(); }
+    }, 600);
+    panel._pzCleanup = () => {
+      renderToken++;
+      clearInterval(timer);
+      window.removeEventListener('pdf-nav', onNav);
+    };
+    window.addEventListener('pdf-nav', onNav);
+    $('#pz-close').addEventListener('click', () => {
+      if (panel._pzCleanup) panel._pzCleanup();
+      panel.remove();
+    });
     $('#pz-in').addEventListener('click', () => B.setScale(B.scale * 1.3));
     $('#pz-out').addEventListener('click', () => B.setScale(B.scale / 1.3));
-    const pg = B.pages[B.current];
-    const size = pageSizeOf(pg);
-    const canvas = $('#pz-canvas');
-    canvas.height = Math.round(220 * size.h / size.w);
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    if (!pg.blank && !pg.imageDataUrl) {
-      const src = B.sources[pg.src];
-      const page = await src.doc.getPage(pg.srcIndex + 1);
-      const vp = page.getViewport({ scale: canvas.width / size.w, rotation: (page.rotate + (pg.rot || 0)) % 360 });
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    }
+    lastSig = signature();
+    await renderPreview();
     canvas.addEventListener('click', (e) => {
       const r = canvas.getBoundingClientRect();
       const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;

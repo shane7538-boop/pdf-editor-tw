@@ -28,6 +28,7 @@
     "test:ui:v11": "xvfb-run -a npx electron --no-sandbox test/ui-v10.1-test.js && xvfb-run -a npx electron --no-sandbox test/ui-button-audit-test.js",
     "test:ui:v12": "xvfb-run -a npx electron --no-sandbox test/ui-v12-test.js",
     "test:ui:v12.1": "xvfb-run -a npx electron --no-sandbox test/ui-v12.1-test.js",
+    "test:ui:batch-c": "xvfb-run -a npx electron --no-sandbox test/ui-batch-c-test.js",
     "bundle:acad": "node scripts/bundle-acad.js",
     "fixtures": "node scripts/materialize-fixtures.js",
     "pretest": "node scripts/materialize-fixtures.js"
