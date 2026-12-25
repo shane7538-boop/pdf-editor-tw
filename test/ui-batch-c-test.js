@@ -27,9 +27,16 @@ for (const ch of ['open-pdf', 'open-files', 'open-external', 'encrypt-pdf', 'sig
   'open-image', 'choose-folder', 'save-to-folder', 'save-overwrite', 'ocr-start',
   'ocr-cancel', 'ocr-recognize', 'url-to-pdf', 'html-to-pdf', 'pending-open', 'app-version',
   'read-file-path', 'email-document', 'rust-engine', 'llm-chat', 'llm-test', 'model-search',
-  'model-files', 'model-download', 'model-cancel', 'model-list', 'model-start', 'model-stop',
-  'model-status', 'model-runtime-install', 'list-printers', 'print-html'])
+  'model-files', 'model-download', 'model-cancel', 'model-stop',
+  'model-runtime-install', 'list-printers', 'print-html'])
   ipcMain.handle(ch, async () => null);
+/* 模型啟動失敗廣播測試用：清單有一顆模型、啟動必失敗、後端真相未啟動 */
+ipcMain.handle('model-list', async () => ({ dir: '/tmp', recommended: [],
+  models: [{ name: 'fail-model.gguf', path: '/tmp/fail-model.gguf', partial: false }] }));
+ipcMain.handle('model-status', async () => ({ dir: '/tmp',
+  inference: { running: false }, llamaServer: { found: true },
+  ollama: { running: false, models: [] }, llamaRuntime: {}, gpus: [] }));
+ipcMain.handle('model-start', async () => { throw new Error('測試啟動失敗'); });
 let pass = 0, fail = 0;
 const ok = (c, n) => { if (c) { pass++; console.log('  ok', n); } else { fail++; console.log('  FAIL', n); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -96,6 +103,15 @@ app.whenReady().then(async () => {
       ok(await js(`!document.querySelector('#backstage').hidden`), '#139 檔案選單已開啟');
     }
     await js(`document.querySelector('#status-msg').textContent='（測試哨兵）'`);
+    /* 記錄進度條實際寬度序列：setProgress 吃 0~1 比例，傳 5/55/100
+       會變 500%/5500%/10000%（PR #158 blocking），寬度斷言要抓到。 */
+    await js(`(()=>{window.__progWidths=[];
+      if(window.__progObs) window.__progObs.disconnect();
+      const fill=document.querySelector('#progress-fill');
+      window.__progObs=new MutationObserver(()=>{
+        window.__progWidths.push(fill.style.width);});
+      window.__progObs.observe(fill,{attributes:true,attributeFilter:['style']});
+    })()`);
     const clicked = await realClick(sel);
     ok(clicked, '#139 ' + name + '入口可點');
     /* 立即回饋：不等產生完，狀態列或進度框必須先有反應 */
@@ -112,6 +128,10 @@ app.whenReady().then(async () => {
         document.querySelector('#modal-title').textContent.includes('最佳化')`);
     }
     ok(modal, '#139 ' + name + '跳出最佳化另存流程');
+    const widths = await js(`window.__progWidths`);
+    ok(widths.includes('5%') && widths.includes('55%') &&
+      widths.every(w => parseFloat(w) <= 100),
+      '#139 ' + name + '進度寬度為 5%→55%→≤100%：' + widths.join(','));
     if (modal) {
       const body = await js(`document.querySelector('#modal-body').textContent`);
       ok(/一般另存/.test(body) && /最佳化後/.test(body),
@@ -218,6 +238,30 @@ app.whenReady().then(async () => {
   ts = await toolState();
   ok(!ts.loupeBtn && !ts.loupeShown && ts.tool === 'select',
     '#145 再按放大鏡關閉回選取工具 ' + JSON.stringify(ts));
+
+  /* ---------- 模型啟動失敗廣播狀態刷新（非 blocking 順手修） ---------- */
+  await js(`window.V10UI.openAiPane();0`);
+  await sleep(600);
+  await realClick('#ai-strip-open');
+  await sleep(300);
+  await js(`(()=>{const e=document.querySelector('#ai-engine');
+    e.value='llama'; e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await sleep(600);
+  const selText = await js(`document.querySelector('#ai-llama-model').textContent`);
+  ok(selText.includes('fail-model.gguf'), '啟動失敗測試前提：模型清單已載入 ' + selText);
+  /* 下方狀態先塞舊模型，啟動失敗後必須被廣播刷新清掉，不留舊狀態 */
+  await js(`(()=>{const el=document.querySelector('#mm-pane-status');
+    if(el) el.textContent='本機推論執行中：llama-server（old-model.gguf）';})()`);
+  const startClicked = await realClick('#ai-llama-start');
+  ok(startClicked, '啟動失敗測試：啟動按鈕可點');
+  await sleep(900);
+  const failState = await js(`({pane:(document.querySelector('#mm-pane-status')||{}).textContent||'',
+    status:document.querySelector('#ai-llama-status').textContent,
+    badge:document.querySelector('#ai-strip-badge').textContent})`);
+  ok(!failState.pane.includes('old-model') && !failState.pane.includes('執行中'),
+    '啟動失敗廣播刷新，下方不留舊模型：' + JSON.stringify(failState.pane));
+  ok(failState.status.includes('啟動失敗') && failState.badge === '未啟動',
+    '啟動失敗訊息與狀態條一致：' + failState.status.slice(0, 50) + '/' + failState.badge);
 
   ok(errors.length === 0, '無 console error' + (errors.length ? '：' + errors[0].slice(0, 160) : ''));
   console.log(`ui-batch-c: ${pass} passed, ${fail} failed`);

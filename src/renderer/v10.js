@@ -391,7 +391,18 @@ $('#ai-llama-start').addEventListener('click', async () => {
     showAiVcHelp(false);
     B.status('內建 llama.cpp 已就緒：' + m.name);
   } catch (e) {
-    setAiCurrentModel('', 'idle');
+    /* 啟動失敗也要廣播實際狀態（成功/停止都有廣播，舊版唯獨失敗
+       只改本面板，其他處如模型管理下方狀態會留舊模型）。先向後端
+       查真相再廣播：舊模型若還活著就照實顯示，查不到才視為未啟動。
+       廣播會觸發 applyInferenceStatus 改寫狀態文字，故失敗訊息放後面。 */
+    let inf = { running: false };
+    try {
+      const s = await window.api.modelStatus({
+        serverPath: (B.store.prefs || {}).llamaServerPath || '' });
+      if (s && s.inference) inf = s.inference;
+    } catch (_e) { /* 查不到就以未啟動廣播，與舊版 idle 顯示一致 */ }
+    window.dispatchEvent(new CustomEvent('model-inference-changed',
+      { detail: inf }));
     showAiVcHelp(needsVcHelp(e));
     showAiErrorDetail(e, m.name);
     showAiTab('model'); /* 錯誤詳情在模型頁籤裡，自動切過去才看得到 */

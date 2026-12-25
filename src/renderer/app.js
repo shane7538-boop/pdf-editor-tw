@@ -5223,17 +5223,17 @@ const actions = {
     saveOptimizedRunning = true;
     status('最佳化另存：產生中…');
     showProgress('最佳化另存');
-    setProgress(5, '產生一般版以比較大小…');
+    setProgress(0.05, '產生一般版以比較大小…');
     try {
       await new Promise(r => setTimeout(r, 30)); /* 先繪出進度再吃 CPU */
       const normal = await buildOutput(null);
       if (progressCancelled) { status('最佳化另存已取消'); return; }
-      setProgress(55, '產生最佳化版…');
+      setProgress(0.55, '產生最佳化版…');
       status('最佳化另存：產生最佳化版…');
       await new Promise(r => setTimeout(r, 30));
       const optimized = await buildOutput(null, { optimize: true });
       if (progressCancelled) { status('最佳化另存已取消'); return; }
-      setProgress(100, '產生完成');
+      setProgress(1, '產生完成');
       hideProgress();
       const kb = b => (b.length / 1024).toFixed(0) + ' KB';
       const ok = await showModal('最佳化另存',
