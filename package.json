@@ -1,7 +1,7 @@
 {
   "name": "pdf-editor-tw",
-  "version": "12.10.5",
-  "description": "免費開源 PDF 編輯器 — 繁中 PDF 編輯器 v12.10.5（Tauri Rust 後端 + Electron fallback；內建 llama.cpp 本機 LLM；CAD DXF/DWG 雙向轉換）",
+  "version": "12.10.6",
+  "description": "免費開源 PDF 編輯器 — 繁中 PDF 編輯器 v12.10.6（Tauri Rust 後端 + Electron fallback；內建 llama.cpp 本機 LLM；CAD DXF/DWG 雙向轉換）",
   "main": "src/main.js",
   "author": "Muse",
   "license": "MIT",

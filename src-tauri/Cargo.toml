@@ -1,6 +1,6 @@
 [package]
 name = "pdf-editor-tw"
-version = "12.10.5"
+version = "12.10.6"
 edition = "2021"
 description = "繁中 PDF 編輯器（Tauri 版：Rust 後端 + 既有 HTML/CSS/JS 介面）"
 

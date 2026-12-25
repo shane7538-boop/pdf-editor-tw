@@ -1,6 +1,6 @@
 [package]
 name = "pdf-editor-core-lib"
-version = "12.10.5"
+version = "12.10.6"
 edition = "2021"
 description = "繁中 PDF 編輯器 Rust 核心邏輯（不依賴 Tauri，可獨立 cargo test）"
 

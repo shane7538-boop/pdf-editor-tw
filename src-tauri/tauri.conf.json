@@ -10,7 +10,7 @@
         "label": "main",
         "minHeight": 640,
         "minWidth": 900,
-        "title": "繁中 PDF 編輯器 v12.10.5",
+        "title": "繁中 PDF 編輯器 v12.10.6",
         "width": 1280
       }
     ],
@@ -45,5 +45,5 @@
   "identifier": "tw.pdfeditor.app",
   "plugins": {},
   "productName": "PDF-Editor-TW",
-  "version": "12.10.5"
+  "version": "12.10.6"
 }
