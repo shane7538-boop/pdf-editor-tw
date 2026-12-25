@@ -224,6 +224,48 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   ok(timeoutErr && !Llm.isChatAbortedError(timeoutErr),
     '逾時不誤報為使用者停止生成');
 
+  /* 串流中逾時不可誤報為使用者停止（回歸）：逾時與使用者停止共用
+     內部 AbortController，串流 body 因逾時中止同樣拋 AbortError；
+     catch 必須先判 abortedByUser，逾時走一般失敗而非 chat-aborted。
+     使用者 signal 全程未 abort，證明不是使用者按了停止。 */
+  const streamTimeoutController = new AbortController();
+  const streamTimeoutDeltas = [];
+  let streamTimeoutErr = null;
+  const streamTimeoutFetch = async (url, init) => {
+    const enc = new TextEncoder();
+    async function* body() {
+      yield enc.encode('data: ' + JSON.stringify(
+        { choices: [{ delta: { content: '甲' } }] }) + '\n\n');
+      await new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => {
+          const e = new Error('aborted'); e.name = 'AbortError';
+          reject(e);
+        }, { once: true });
+      });
+      yield enc.encode('data: ' + JSON.stringify(
+        { choices: [{ delta: { content: '乙' } }] }) + '\n\n');
+    }
+    return {
+      ok: true, status: 200,
+      headers: { get: () => 'text/event-stream' },
+      body: body()
+    };
+  };
+  try {
+    await LlmNode.chat(apiCfg, [{ role: 'user', content: 'hi' }], {
+      signal: streamTimeoutController.signal,
+      timeoutMs: 30,
+      fetchImpl: streamTimeoutFetch,
+      onDelta: (d) => { streamTimeoutDeltas.push(d); }
+    });
+  } catch (e) { streamTimeoutErr = e; }
+  ok(streamTimeoutErr && !Llm.isChatAbortedError(streamTimeoutErr) &&
+     streamTimeoutErr.code !== 'chat-aborted' &&
+     streamTimeoutController.signal.aborted === false,
+    '串流中逾時不誤報為使用者停止生成（非 chat-aborted）');
+  ok(streamTimeoutDeltas.join('') === '甲',
+    '串流逾時前已收到 delta 保留、逾時後不再累積');
+
   /* ---------- 接線檢查（renderer/main/preload/bridge/Rust） ---------- */
   const root = path.join(__dirname, '..');
   const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');

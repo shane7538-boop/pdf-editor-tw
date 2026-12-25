@@ -94,7 +94,11 @@ async function chat(cfg, messages, opts) {
         }
         parser.push(decoder.decode());
       } catch (e) {
-        if (LlmCore.isChatAbortedError(e)) throw e;
+        /* 先判使用者停止：逾時與使用者停止共用內部 controller，串流
+           body 因逾時被中止時同樣拋 AbortError，不能只看錯誤型別，
+           否則逾時會誤報為使用者停止生成（chat-aborted）。 */
+        if (abortedByUser || (external && external.aborted))
+          throw LlmCore.chatAbortedError();
         throw mapError(e);
       }
       throwIfAborted();
