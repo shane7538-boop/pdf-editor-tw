@@ -457,7 +457,9 @@ async function chatFn(cfg, messages, opts) {
         llmOllamaUrl: cfg.ollamaUrl, llmOllamaModel: cfg.ollamaModel,
         llmLlamaUrl: cfg.llamaUrl, llmLlamaModel: cfg.llamaModel,
         llmTargetLang: cfg.targetLang, llmChunkChars: cfg.chunkChars,
-        llmStream: cfg.stream
+        llmStream: cfg.stream,
+        llmReasoningEffort: cfg.reasoningEffort || '',
+        llmMaxTokens: cfg.maxTokens || 0
       },
       messages
     });

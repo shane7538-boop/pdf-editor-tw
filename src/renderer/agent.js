@@ -133,10 +133,25 @@ function logTranslate(m) {
   const el = $('#ai-tr-log');
   if (el) el.textContent += (el.textContent ? '\n' : '') + m;
 }
-async function llmReply(messages) {
-  const cfg = window.V10UI.llmConfig();
+/* #138 結構化任務（翻譯/Agent 計畫）一律低思考強度＋串流＋可中止：
+   部分模型 chat template 預設 xhigh 思考（如 Muse-Glimmer-1.5），
+   舊版 stream:false 又不送 reasoning_effort，整批翻譯長時間零輸出，
+   畫面看起來像卡死；取消也只是旗標，要等整批翻完。現在經
+   V10UI.chatFn 串流（onDelta 心跳）並傳 signal，按取消即經
+   llmChatCancel 真正中止後端請求（#28 機制）。 */
+async function llmReply(messages, opts) {
+  opts = opts || {};
+  const cfg = Object.assign({}, window.V10UI.llmConfig(), {
+    reasoningEffort: 'low', stream: true,
+    maxTokens: opts.maxTokens || 4096
+  });
   const invalid = window.LlmCore.validateConfig(cfg);
   if (invalid) throw new Error(invalid);
+  if (window.V10UI.chatFn) {
+    const r = await window.V10UI.chatFn(cfg, messages,
+      { signal: opts.signal, onDelta: opts.onDelta });
+    return (r && r.text) || '';
+  }
   const r = await window.api.llmChat({
     id: 'agent-' + Date.now(),
     config: {
@@ -145,11 +160,13 @@ async function llmReply(messages) {
       llmOllamaUrl: cfg.ollamaUrl, llmOllamaModel: cfg.ollamaModel,
       llmLlamaUrl: cfg.llamaUrl, llmLlamaModel: cfg.llamaModel,
       llmTargetLang: cfg.targetLang, llmChunkChars: cfg.chunkChars,
-      llmStream: false
+      llmStream: true, llmReasoningEffort: cfg.reasoningEffort,
+      llmMaxTokens: cfg.maxTokens
     },
     messages
   });
   if (!r) throw new Error('模型沒有回應');
+  if (r.aborted) throw window.LlmCore.chatAbortedError();
   return typeof r === 'string' ? r : (r.text || r.content || '');
 }
 async function makePlan() {
@@ -393,6 +410,7 @@ async function runPlan() {
 /* ---- 第二期：翻譯取代原文 ---- */
 let trItems = null; // [{id,page,x,y,w,h,fontSize,lineHeight,orig,translated}]
 let trCancel = false;
+let trAbort = null; // #138 進行中翻譯請求的 AbortController
 function trStatus(m) { const el = $('#ai-tr-status'); if (el) el.textContent = m || ''; }
 function trProgress(done, total) {
   const wrap = $('#ai-tr-progress'), bar = $('#ai-tr-bar');
@@ -518,34 +536,69 @@ function renderTrPreview() {
 async function makeTranslatePreview() {
   if (busy || !B.needDoc()) return;
   busy = true; trCancel = false; trItems = null; renderTrPreview();
+  trAbort = new AbortController();
   const docKey0 = agentDocKey;
   const cancelBtn = $('#ai-tr-cancel');
   if (cancelBtn) cancelBtn.disabled = false;
+  const done = [];
+  const failedSegs = [];
+  let totalSegs = 0, noTextPages = 0;
+  /* #138 心跳：串流 delta 與每秒計時都更新狀態列，模型思考/載入
+     期間也看得出已等多久、收到多少字，不再無限期看似沒在動。 */
+  const hb = { batchStart: 0, chars: 0, lastDeltaAt: 0, timer: null };
+  const paintHeartbeat = () => {
+    if (!hb.batchStart) return;
+    const waited = Math.round((Date.now() - hb.batchStart) / 1000);
+    const silent = Math.round((Date.now() -
+      (hb.lastDeltaAt || hb.batchStart)) / 1000);
+    let m = '翻譯中… ' + (done.length + failedSegs.length) + ' / ' +
+      totalSegs + ' 段｜這批已等 ' + waited + ' 秒，已收到 ' +
+      hb.chars + ' 字（可按取消）';
+    if (silent >= 45)
+      m += '；模型已 ' + silent + ' 秒沒有輸出（可能還在載入或思考太久，' +
+        '或模型太大跑不動），可按取消後縮小範圍或換小一點的模型';
+    trStatus(m);
+  };
   try {
     const scope = $('#ai-tr-scope').value;
     const lang = $('#ai-tr-lang').value;
     trStatus('收集原文段落中…');
-    const { segs, noTextPages } = await collectSegments(scope);
+    const collected = await collectSegments(scope);
+    const segs = collected.segs;
+    noTextPages = collected.noTextPages;
     if (!segs.length)
       throw new Error(noTextPages
         ? '範圍內沒有可翻譯的文字層（掃描件請先 OCR，或已是中文）'
         : '範圍內沒有需要翻譯的段落（可能已是中文）');
+    totalSegs = segs.length;
     /* 小模型容錯：先整批送，格式跑掉/漏段就自動拆小（半批→逐段）
-       重送，成功的段落先收下，絕不整批失敗；最後仍失敗的段落
-       也進預覽（未勾選、標明原因），使用者可手填或略過。 */
+       重送，成功的段落先收下；最後仍失敗的段落也進預覽（未勾選、
+       標明原因）。#138 但傳輸層錯誤（逾時/連不上/HTTP 錯誤）不再
+       重送拆小——舊版把 5 分鐘逾時乘上重試與拆批，放大成數小時
+       無聲卡住且錯誤永遠不顯示；現在立刻停下並揭露真因。 */
     const chunks = Core.chunkSegments(segs, 2400, 12);
-    const done = [];
-    const failedSegs = [];
-    let finished = 0;
     trProgress(0, segs.length);
+    hb.timer = setInterval(paintHeartbeat, 1000);
     async function translateBatch(batch, depth) {
       if (trCancel || !batch.length) return;
       let got = {}, pending = batch, lastErr = null;
       for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
         if (trCancel) break;
+        hb.batchStart = Date.now(); hb.chars = 0; hb.lastDeltaAt = 0;
+        paintHeartbeat();
+        const srcChars = pending.reduce((n, x) => n + x.text.length, 0);
+        /* 傳輸錯誤直接往外拋（不重試、不拆批）；只有回覆格式
+           問題才走下面的容錯重送。 */
+        const reply = await llmReply(
+          Core.buildTranslateMessages(pending, lang), {
+            signal: trAbort.signal,
+            maxTokens: Math.max(1024, Math.min(8192, srcChars * 2 + 512)),
+            onDelta: (d) => {
+              hb.chars += d.length; hb.lastDeltaAt = Date.now();
+              paintHeartbeat();
+            }
+          });
         try {
-          const reply = await llmReply(
-            Core.buildTranslateMessages(pending, lang));
           const r = Core.parseTranslations(reply, pending.map(x => x.id));
           Object.assign(got, r.translations);
           pending = pending.filter(x => r.missing.includes(x.id));
@@ -557,9 +610,12 @@ async function makeTranslatePreview() {
             trStatus('這段格式跑掉，自動再送一次…');
         }
       }
+      hb.batchStart = 0;
       batch.forEach(seg => {
         if (got[seg.id]) done.push({ ...seg, translated: got[seg.id] });
       });
+      trProgress(Math.min(done.length + failedSegs.length, totalSegs),
+        totalSegs);
       const rest = batch.filter(seg => !got[seg.id]);
       if (!rest.length || trCancel) return;
       if (rest.length > 1) {
@@ -572,14 +628,13 @@ async function makeTranslatePreview() {
           failReason: lastErr
             ? '模型回覆格式跑掉，已自動逐段重送仍失敗'
             : '模型一直漏譯這段，已自動逐段重送仍失敗' });
+        trProgress(Math.min(done.length + failedSegs.length, totalSegs),
+          totalSegs);
       }
     }
     for (const chunk of chunks) {
       if (trCancel) break;
-      trStatus('翻譯中… ' + finished + ' / ' + segs.length + ' 段（可按取消）');
       await translateBatch(chunk, 0);
-      finished += chunk.length;
-      trProgress(Math.min(finished, segs.length), segs.length);
     }
     const order = new Map(segs.map((x, i) => [x.id, i]));
     done.sort((a, b) => order.get(a.id) - order.get(b.id));
@@ -607,10 +662,21 @@ async function makeTranslatePreview() {
         (noTextPages ? '（' + noTextPages + ' 頁無文字層略過）' : '') +
         '。逐段勾選、需要可改譯文，再按「執行勾選取代」。');
   } catch (e) {
-    trStatus('翻譯沒有完成：' + (e && e.message ? e.message : '模型沒有回應') +
-      '。可以縮小範圍、換大一點的模型，或確認模型已啟動後再試一次。');
+    /* #138 取消/逾時/傳輸錯誤：已完成的段落保留預覽，錯誤明說，
+       不再整批消失或無聲重送。 */
+    const aborted = trCancel ||
+      (window.LlmCore && window.LlmCore.isChatAbortedError(e));
+    if (done.length && docKey0 === agentDocKey) {
+      trItems = done.concat(failedSegs);
+      renderTrPreview();
+    }
+    trStatus(aborted
+      ? '已取消翻譯；已完成 ' + done.length + ' 段可預覽套用，其餘未處理。'
+      : '翻譯停下了：' + errText(e) +
+        (done.length ? '已完成 ' + done.length + ' 段保留在預覽，可先套用。' : ''));
   } finally {
-    busy = false; trProgress(0, 0);
+    if (hb.timer) clearInterval(hb.timer);
+    busy = false; trProgress(0, 0); trAbort = null;
     if (cancelBtn) cancelBtn.disabled = true;
   }
 }
@@ -753,7 +819,9 @@ if (host) {
   $('#ai-tr-plan').addEventListener('click', makeTranslatePreview);
   $('#ai-tr-run').addEventListener('click', runTranslateReplace);
   $('#ai-tr-cancel').addEventListener('click', () => {
-    trCancel = true; trStatus('取消中…目前這批翻完就停。');
+    trCancel = true;
+    if (trAbort) trAbort.abort(); // #138 真中止，不等這批翻完
+    trStatus('取消中…正在中止模型請求。');
   });
 }
 Object.assign(B.actions, {

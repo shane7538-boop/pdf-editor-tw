@@ -40,7 +40,9 @@
     targetLang: 'zh-TW',
     chatLang: 'zh-TW',
     chunkChars: 6000,
-    stream: true
+    stream: true,
+    reasoningEffort: '',
+    maxTokens: 0
   };
 
   /* 從偏好設定（llm* 欄位）或同名物件正規化出設定。 */
@@ -63,7 +65,15 @@
       chatLang: String(get('chatLang', 'llmChatLang') || 'zh-TW'),
       chunkChars: Math.max(1000, Math.min(60000,
         parseInt(get('chunkChars', 'llmChunkChars'), 10) || DEFAULTS.chunkChars)),
-      stream: get('stream', 'llmStream') !== false
+      stream: get('stream', 'llmStream') !== false,
+      /* #138 結構化任務（翻譯/Agent）可指定低思考強度：部分模型
+         chat template 預設 xhigh 思考，整批翻譯會長時間無輸出；
+         空字串=不送參數（一般對話維持模型預設）。 */
+      reasoningEffort: ['none','low','medium','high','xhigh'].indexOf(
+        String(get('reasoningEffort', 'llmReasoningEffort') || '').toLowerCase()) >= 0
+        ? String(get('reasoningEffort', 'llmReasoningEffort')).toLowerCase() : '',
+      maxTokens: Math.max(0, Math.min(32768,
+        parseInt(get('maxTokens', 'llmMaxTokens'), 10) || 0))
     };
     return cfg;
   }
@@ -101,7 +111,20 @@
     return cfg.engine === 'api' ? cfg.apiModel : cfg.engine === 'llama' ? cfg.llamaModel : cfg.ollamaModel;
   }
   function buildChatBody(cfg, messages, stream) {
-    return { model: modelName(cfg), messages: messages, stream: !!stream };
+    var body = { model: modelName(cfg), messages: messages, stream: !!stream };
+    if (cfg.maxTokens > 0 && cfg.engine !== 'ollama')
+      body.max_tokens = cfg.maxTokens;
+    /* #138 只對內建 llama.cpp 送思考強度（雲端 API 參數規格不一，
+       不亂送）：reasoning_effort 給支援該欄位的 template，
+       chat_template_kwargs.enable_thinking 給 Qwen 類 template，
+       兩者並送、互不衝突，未用到的變數 template 會忽略。 */
+    if (cfg.engine === 'llama' && cfg.reasoningEffort) {
+      body.reasoning_effort = cfg.reasoningEffort;
+      body.chat_template_kwargs = { reasoning_effort: cfg.reasoningEffort };
+      if (cfg.reasoningEffort === 'none' || cfg.reasoningEffort === 'low')
+        body.chat_template_kwargs.enable_thinking = false;
+    }
+    return body;
   }
 
   /* 非串流回應解析：api -> choices[0].message.content；
@@ -413,6 +436,14 @@
   function friendlyError(cfg, err) {
     var raw = redactKey(normalizeError(err, ''), cfg && cfg.apiKey);
     var status = err && err.status;
+    /* #138 逾時要明說，不要誤報成連不上：模型可能還在載入、
+       思考太久，或太大跑不動（例如 30B 模型塞不進顯存改走 CPU）。 */
+    if ((err && err.code === 'llm-timeout') ||
+        /timed out|timeout|逾時/i.test(raw))
+      return '模型逾時沒有回完（已等超過上限）。可能原因：模型還在載入、' +
+        '思考太久，或模型太大（顯存不足改走 CPU 會非常慢）。' +
+        '請縮小翻譯範圍、換小一點的模型，或確認模型狀態顯示就緒後再試。' +
+        '原始錯誤：' + raw;
     if (cfg && cfg.engine === 'ollama') {
       if (/ECONNREFUSED|fetch failed|Failed to fetch|NetworkError|連不上|connection refused/i.test(raw) || status === 0)
         return '連不上本機 Ollama（' + cfg.ollamaUrl + '）。請確認：1) 已安裝 Ollama（https://ollama.com 下載）；' +
