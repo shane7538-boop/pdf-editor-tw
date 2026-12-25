@@ -13,10 +13,14 @@ ipcMain.handle('store-get', async () => store);
 ipcMain.handle('store-set', async (_e, d) => { store = Object.assign({}, store, d); return store; });
 ipcMain.handle('read-font', async () => new Uint8Array(fs.readFileSync(path.join(ROOT, 'assets/NotoSansTC-Regular.otf'))));
 ipcMain.handle('read-icc', async () => new Uint8Array(fs.readFileSync(path.join(ROOT, 'assets/sRGB.icc'))));
+/* 自訂圖章「選擇圖片」回歸測試用：回傳一張 1x1 PNG，證明按鈕事件有綁上 */
+ipcMain.handle('open-image', async () => ({
+  dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+  name: 'reentry-test.png' }));
 for (const ch of ['open-pdf','open-files','open-external','save-pdf','save-file','choose-folder',
   'clipboard-read','clipboard-write-text','clipboard-write-image','encrypt-pdf','sign-pdf',
   'office-to-pdf','scanner-list','scanner-scan','verify-signatures','tsa-request','pending-open',
-  'app-version','read-file-path','open-image','save-overwrite','save-to-folder','email-document',
+  'app-version','read-file-path','save-overwrite','save-to-folder','email-document',
   'url-to-pdf','html-to-pdf','ocr-start','ocr-recognize','ocr-cancel','check-update',
   'open-app-folder','watch-folder-start','watch-folder-stop','rust-engine','llm-chat','llm-test',
   'model-search','model-files','model-download','model-cancel','model-list','model-start',
@@ -169,6 +173,73 @@ app.whenReady().then(async () => {
   ok(active2.length === 1 && active2[0] === 'urgent', '#150 重開格狀啟用標示為急件 ' + JSON.stringify(active2));
   await js(`document.getElementById('modal-cancel').click()`);
   await sleep(200);
+
+  /* ---- #156 審查重入回歸：格狀視窗重複觸發/排隊顯示時卡片不可變死按鈕 ----
+     舊寫法在 showModal 回傳後立刻綁卡片事件：視窗排隊時綁到舊視窗元素，
+     真正顯示的新卡片沒事件（點了沒反應），且會再跳出第二個一樣的視窗。 */
+  const modalState = () => js(`(()=>({open:!document.getElementById('modal-back').hidden,
+    title:document.getElementById('modal-title').textContent}))()`);
+  /* 1) 標註格狀開啟中重複觸發兩次：點卡片後關閉，且不再跳第二個 */
+  await clickReal('#btn-callout');
+  await sleep(300);
+  await js(`(()=>{window.AppBridge.actions.calloutStyles();window.AppBridge.actions.calloutStyles();})()`);
+  await sleep(200);
+  await clickReal('#modal-body .callout-style-btn[data-style="藍色"]');
+  await sleep(700);
+  const re1 = await modalState();
+  const style1 = await js(`window.AppBridge.calloutStyleName`);
+  ok(!re1.open && style1 === '藍色',
+    '#156 標註格狀重複觸發：點卡片有效、關閉後不重跳 ' + JSON.stringify({ ...re1, style1 }));
+  /* 2) 圖章格狀排在其他視窗後面（開啟中重複觸發）：輪到它顯示時卡片可點 */
+  await js(`(()=>{window.__plainP = window.AppBridge.showModal('排隊測試', '<p>先開的視窗</p>');
+    window.AppBridge.actions.stampGrid(); window.AppBridge.actions.stampGrid();})()`);
+  await sleep(300);
+  const queued = await modalState();
+  ok(queued.open && queued.title === '排隊測試', '#156 圖章格狀先排隊不搶視窗 ' + JSON.stringify(queued));
+  await clickReal('#modal-ok');
+  await sleep(500);
+  const re2 = await modalState();
+  ok(re2.open && re2.title === '圖章樣式庫', '#156 前一視窗關閉後圖章格狀顯示 ' + JSON.stringify(re2));
+  await clickReal('#modal-body [data-stamp-pick="approved"]');
+  await sleep(700);
+  const re2b = await modalState();
+  const stampVal = await js(`document.getElementById('opt-stamp').value`);
+  ok(!re2b.open && stampVal === 'approved',
+    '#156 排隊顯示的圖章卡片可點、關閉後不重跳 ' + JSON.stringify({ ...re2b, stampVal }));
+  /* 3) 標註格狀排在其他視窗後面：卡片與箭頭控制項都可操作 */
+  await js(`(()=>{window.__plainP2 = window.AppBridge.showModal('排隊測試2', '<p>先開的視窗</p>');
+    window.AppBridge.actions.calloutStyles();})()`);
+  await sleep(300);
+  await clickReal('#modal-ok');
+  await sleep(500);
+  const re3 = await modalState();
+  const arrowCtl = await js(`!!document.getElementById('callout-lib-arrow')`);
+  ok(re3.open && re3.title === '標註樣式庫' && arrowCtl,
+    '#156 前一視窗關閉後標註格狀顯示 ' + JSON.stringify({ ...re3, arrowCtl }));
+  await clickReal('#modal-body .callout-style-btn[data-style="綠色"]');
+  await sleep(700);
+  const re3b = await modalState();
+  const style3 = await js(`window.AppBridge.calloutStyleName`);
+  ok(!re3b.open && style3 === '綠色',
+    '#156 排隊顯示的標註卡片可點、關閉後不重跳 ' + JSON.stringify({ ...re3b, style3 }));
+  /* 4) 圖章格狀點「＋自訂圖章」跳轉：自訂視窗的「選擇圖片」按鈕可點 */
+  const stampsBefore = (store.stamps || []).length;
+  await clickReal('#btn-stamp-grid');
+  await sleep(300);
+  await clickReal('#stamp-grid-custom');
+  await sleep(600);
+  const re4 = await modalState();
+  ok(re4.open && re4.title === '自訂圖章', '#156 格狀跳自訂圖章視窗 ' + JSON.stringify(re4));
+  await clickReal('#cs-image');
+  await sleep(400);
+  const csBtnText = await js(`document.getElementById('cs-image').textContent`);
+  ok(csBtnText.includes('reentry-test.png'),
+    '#156 自訂圖章選擇圖片按鈕有反應 ' + JSON.stringify(csBtnText));
+  await clickReal('#modal-ok');
+  await sleep(600);
+  const re4b = await modalState();
+  ok(!re4b.open && (store.stamps || []).length === stampsBefore + 1,
+    '#156 圖片圖章已加入圖章庫 ' + JSON.stringify({ ...re4b, stamps: (store.stamps || []).length }));
 
   ok(errors.length === 0, 'console error 0' + (errors[0] ? ' ' + errors[0] : ''));
   console.log(`\nui-batch-d-test: ${pass} pass, ${fail} fail`);
