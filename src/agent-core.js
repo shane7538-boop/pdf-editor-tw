@@ -213,10 +213,15 @@
   function buildTranslateMessages(segments, targetLang) {
     var lang = targetLang || '繁體中文（台灣用語）';
     var firstId = segments.length ? segments[0].id : 'p1b0';
+    /* #152：台灣用語/中英對照只適用繁中目標；選俄文等其他語言時
+       明確要求譯文只用該語言，避免混入中文說明。 */
+    var isZhTw = lang.indexOf('繁體中文') === 0;
     var system = '你是專業文件翻譯。把每段原文翻譯成' + lang + '，' +
-      '用台灣慣用詞彙與標點，不要用中國大陸用語。' +
+      (isZhTw
+        ? '用台灣慣用詞彙與標點，不要用中國大陸用語。'
+        : '譯文只用' + lang + '，不要混入其他語言的說明。') +
       '保留數字、日期、金額、編號、專有名詞、型號與網址原樣；' +
-      '介面按鈕/選單名稱用「中文（English）」中英對照。' +
+      (isZhTw ? '介面按鈕/選單名稱用「中文（English）」中英對照。' : '') +
       '保留原文的清單符號/編號與換行，不要把多個清單項目併成一段。' +
       '只輸出一個 JSON 物件，格式範例：{"translations":[{"id":"' + firstId +
       '","text":"譯文"}]}。' +

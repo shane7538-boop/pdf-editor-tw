@@ -34,7 +34,7 @@ if (host) {
   trBox.id = 'ai-tr-box';
   trBox.innerHTML =
     '<h3 class="ai-panel-title">翻譯取代原文</h3>' +
-    '<p class="hint">把英文 PDF 逐段翻成繁體中文（台灣用語）並原地取代：' +
+    '<p class="hint">把英文 PDF 逐段翻成下方所選語言（預設繁體中文台灣用語）並原地取代：' +
     '先產生譯文預覽，逐段勾選（譯文可直接修改）後才套用；' +
     '套用整批可用一次 Ctrl+Z 復原，存檔時舊英文自檔案底層真移除。' +
     '掃描件無文字層無法定位取代，請先 OCR。也可以在上方指令打「把整份文件翻譯成繁體中文並取代原文」。</p>' +
@@ -46,8 +46,10 @@ if (host) {
     '<option value="doc">整份文件</option></select></label>' +
     '<input id="ai-tr-range" type="text" placeholder="如 1-3,5" style="width:90px" hidden>' +
     '<label class="ai-tr-field"><span>譯成</span><select id="ai-tr-lang">' +
-    '<option selected>繁體中文（台灣用語）</option>' +
-    '<option>簡體中文</option><option>English</option><option>日本語</option>' +
+    /* #152：與總結/翻譯、AI 對話共用同一份語言清單（含俄文），不再各寫一份 */
+    window.LlmCore.LANGUAGES.map(([code, label]) =>
+      '<option value="' + code + '"' + (code === 'zh-TW' ? ' selected' : '') +
+      '>' + esc(label) + '</option>').join('') +
     '</select></label></div>' +
     '<div class="ai-tr-actions">' +
     '<button id="ai-tr-plan">產生翻譯預覽</button>' +
@@ -523,7 +525,8 @@ async function makeTranslatePreview() {
   if (cancelBtn) cancelBtn.disabled = false;
   try {
     const scope = $('#ai-tr-scope').value;
-    const lang = $('#ai-tr-lang').value;
+    /* 選單 value 為語言代碼（與其他兩處一致）；提示詞用語言名稱 */
+    const lang = window.LlmCore.languageLabel($('#ai-tr-lang').value);
     trStatus('收集原文段落中…');
     const { segs, noTextPages } = await collectSegments(scope);
     if (!segs.length)
