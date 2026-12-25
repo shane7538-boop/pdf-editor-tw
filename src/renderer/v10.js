@@ -973,6 +973,6 @@ window.addEventListener('pdf-doc-changed', (e) => {
     ((e.detail && e.detail.name) || '（未開啟）') + '（歷史依文件分開）';
 });
 setTimeout(refreshEngineLabel, 600);
-window.V10UI = { openAiPane, runAi, llmConfig, refreshEngineLabel, sendChat, showAiTab,
+window.V10UI = { openAiPane, runAi, llmConfig, chatFn, refreshEngineLabel, sendChat, showAiTab,
   get chatHistory() { return chatHistory; }, pagesTextInfo,
   _test: { errText, needsVcHelp, VC_REDIST_URL, showAiVcHelp } };
