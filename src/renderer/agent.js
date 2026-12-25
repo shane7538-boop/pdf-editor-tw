@@ -718,7 +718,9 @@ async function runTranslateReplace() {
         size: Core.fitFontSize(p.fontSize, p.translated, p.w, p.h, p.lineHeight),
         color: '#000000', align: 'left', lineHeight: Math.min(1.5, Math.max(1.28, p.lineHeight || 1.35)),
         lineSpacing: Math.min(1.5, Math.max(1.28, p.lineHeight || 1.35)),
-        bold: !!p.bold || (p.fontSize || 0) >= 15, italic: !!p.italic,
+        /* #151 譯文不繼承斜體：中文無斜體字面，存檔以剪切矩陣模擬
+           會讓字形歪斜（畫面正常、重開才歪）；粗體維持層級感。 */
+        bold: !!p.bold || (p.fontSize || 0) >= 15, italic: false,
         fontFamily: 'sans', cover: true,
         bg: sampleBg(p), preserveBackground: true,
         /* 白底貼合文字：逐行緊貼遮蓋，不用整塊框（遮分隔線/表格線/框線） */
