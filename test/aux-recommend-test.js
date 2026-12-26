@@ -33,7 +33,7 @@ ok(T.auxPriorityNote('mmproj',true).includes('視覺'),'mmproj 標視覺建議')
 ok(src.includes('name="mm-aux-check"') && !src.includes('不需手動選') && !src.includes('不可單獨下載'),'輔助檔可自行勾選下載');
 ok(src.includes('data-mm-tab="recommend"') && src.includes('data-mm-tab="search"') &&
    src.includes('data-mm-pane="recommend"') && src.includes('data-mm-pane="search"'),'設定頁籤推薦/搜尋分開');
-ok(src.includes('建議使用視覺模型') && src.includes('建議使用加速模型'),'我的模型視覺/加速都顯示建議');
+ok(src.includes("'★ 建議使用 ' + esc(recVision.name)") && src.includes("'★ 建議使用 ' + esc(recAccel.name)"),'我的模型視覺/加速都顯示建議');
 ok(src.includes('gemma-4-E2B 為優先推薦') && !src.includes('Qwen2.5 等'),'推薦頁 gemma-4-E2B 優先');
 const loraFile={name:'Muse-Glimmer-1.5-30B-LoRA.gguf',size:8.2e6};
 ok(T.classifyModelFile(loraFile.name).auxType==='adapter','LoRA 分類為適配器');

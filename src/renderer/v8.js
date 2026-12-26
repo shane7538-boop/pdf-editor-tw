@@ -46,8 +46,7 @@ function applyPrefs(startup) {
   }
   if (window.RibbonDisplay) window.RibbonDisplay.apply(p);
   if (window.I18n) window.I18n.apply(p);
-  const langQuick = $('#ui-lang-quick');
-  if (langQuick) langQuick.value = p.uiLanguage || 'system';
+  if (window.__syncLangQuick) window.__syncLangQuick(p.uiLanguage || 'system');
   const stampSel = $('#opt-stamp');
   if (stampSel && p.stampDefault && Array.from(stampSel.options).some(o => o.value === p.stampDefault))
     stampSel.value = p.stampDefault;
@@ -62,17 +61,48 @@ function applyPrefs(startup) {
   return p;
 }
 
-/* 右上語言切換鈕（設定旁，國旗）：與偏好 uiLanguage 同步 */
+/* 右上語言切換鈕（設定旁，國旗）：內建 SVG 國旗，不依賴 emoji（Windows 不顯示國旗 emoji） */
 (function initLangQuick() {
-  const sel = document.querySelector('#ui-lang-quick');
-  if (!sel) return;
-  sel.value = prefs().uiLanguage || 'system';
-  sel.addEventListener('change', async () => {
-    B.store.prefs = Object.assign({}, prefs(), { uiLanguage: sel.value });
+  const btn = document.querySelector('#ui-lang-quick');
+  const menu = document.querySelector('#ui-lang-menu');
+  if (!btn || !menu) return;
+  const FLAGS = {
+    system: '<svg class="flag-ic" viewBox="0 0 24 18" aria-hidden="true"><circle cx="12" cy="9" r="7" fill="none" stroke="#4a90d9" stroke-width="1.6"/><ellipse cx="12" cy="9" rx="3.2" ry="7" fill="none" stroke="#4a90d9" stroke-width="1.2"/><path d="M5.4 6h13.2M5.4 12h13.2" stroke="#4a90d9" stroke-width="1.2"/></svg>',
+    'zh-Hant': '<svg class="flag-ic" viewBox="0 0 24 18" aria-hidden="true"><rect width="24" height="18" fill="#fe0000"/><rect width="12" height="9" fill="#000095"/><g stroke="#fff" stroke-width="1.1"><path d="M6 1.2v6.6M2.7 4.5h6.6M3.7 2.2l4.6 4.6M8.3 2.2L3.7 6.8"/></g><circle cx="6" cy="4.5" r="1.9" fill="#fff"/></svg>',
+    en: '<svg class="flag-ic" viewBox="0 0 24 18" aria-hidden="true"><rect width="24" height="18" fill="#fff"/><g fill="#b22234"><rect width="24" height="2.6"/><rect y="5.2" width="24" height="2.6"/><rect y="10.4" width="24" height="2.6"/><rect y="15.6" width="24" height="2.4"/></g><rect width="11" height="9.5" fill="#3c3b6e"/><g fill="#fff"><circle cx="2.2" cy="2" r=".8"/><circle cx="5.5" cy="2" r=".8"/><circle cx="8.8" cy="2" r=".8"/><circle cx="3.8" cy="4.6" r=".8"/><circle cx="7.2" cy="4.6" r=".8"/><circle cx="2.2" cy="7.2" r=".8"/><circle cx="5.5" cy="7.2" r=".8"/><circle cx="8.8" cy="7.2" r=".8"/></g></svg>',
+    ru: '<svg class="flag-ic" viewBox="0 0 24 18" aria-hidden="true"><rect width="24" height="6" fill="#fff"/><rect y="6" width="24" height="6" fill="#0039a6"/><rect y="12" width="24" height="6" fill="#d52b1e"/></svg>',
+  };
+  const LANGS = [['system', '跟隨系統'], ['zh-Hant', '繁體中文'], ['en', 'English'], ['ru', 'Русский']];
+  let current = prefs().uiLanguage || 'system';
+  function label(v) { const f = LANGS.find(l => l[0] === v); return f ? f[1] : v; }
+  function sync(v) {
+    current = FLAGS[v] ? v : 'system';
+    btn.innerHTML = FLAGS[current] + '<span>' + label(current) + '</span><span aria-hidden="true">▾</span>';
+    btn.value = current;
+    menu.querySelectorAll('[data-lang]').forEach(el =>
+      el.setAttribute('aria-selected', el.dataset.lang === current ? 'true' : 'false'));
+  }
+  menu.innerHTML = LANGS.map(([v, t]) =>
+    '<button type="button" role="option" data-lang="' + v + '">' + FLAGS[v] + '<span>' + t + '</span></button>').join('');
+  window.__syncLangQuick = sync;
+  sync(current);
+  function close() { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menu.hidden = !menu.hidden;
+    btn.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
+  });
+  document.addEventListener('click', (e) => { if (!menu.contains(e.target)) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  menu.addEventListener('click', async (e) => {
+    const item = e.target.closest('[data-lang]');
+    if (!item) return;
+    close();
+    B.store.prefs = Object.assign({}, prefs(), { uiLanguage: item.dataset.lang });
     await savePrefs();
     applyPrefs();
     const prefSel = document.querySelector('#pref-uiLanguage');
-    if (prefSel) prefSel.value = sel.value;
+    if (prefSel) prefSel.value = item.dataset.lang;
     B.status('偏好設定已即時套用並保存');
   });
 })();
@@ -132,7 +162,9 @@ async function openPrefs(initialCat) {
     '<div class="v8-prefs-cats" role="listbox" aria-label="偏好設定分類">' +
     '<input id="v8-prefs-search" type="search" placeholder="搜尋設定…" aria-label="搜尋設定" style="margin:0 0 8px;width:100%">' +
     '<p class="hint empty-state" id="v8-prefs-nomatch" hidden>找不到符合的設定，換個關鍵字試試。</p>' +
-    cats.map((c, i) => '<button type="button" class="v8-pref-cat' + (i === initIdx ? ' active' : '') +
+    cats.map((c, i) => '<button type="button" role="option" aria-selected="' +
+      (i === initIdx) + '" tabindex="' + (i === initIdx ? '0' : '-1') +
+      '" class="v8-pref-cat' + (i === initIdx ? ' active' : '') +
       '" data-cat="' + c.id + '">' + esc(c.name) +
       (c.settings.length ? '' : ' <small>（無設定）</small>') + '</button>').join('') +
     '</div><div class="v8-prefs-main">' +
@@ -179,13 +211,40 @@ async function openPrefs(initialCat) {
       if (first) first.click();
     }
   });
-  document.querySelectorAll('.v8-pref-cat').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.v8-pref-cat').forEach(b =>
-        b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.v8-pref-page').forEach(pg =>
-        pg.hidden = pg.dataset.page !== btn.dataset.cat);
+  const selectPrefCat = (btn, focus) => {
+    if (!btn || btn.hidden) return;
+    document.querySelectorAll('.v8-pref-cat').forEach(b => {
+      const on = b === btn;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
     });
+    document.querySelectorAll('.v8-pref-page').forEach(pg =>
+      pg.hidden = pg.dataset.page !== btn.dataset.cat);
+    btn.scrollIntoView({ block: 'nearest' });
+    if (focus) btn.focus({ preventScroll: true });
+  };
+  document.querySelectorAll('.v8-pref-cat').forEach(btn => {
+    btn.addEventListener('click', () => selectPrefCat(btn, false));
+    btn.addEventListener('keydown', e => {
+      const visible = [...document.querySelectorAll('.v8-pref-cat:not([hidden])')];
+      const i = visible.indexOf(btn);
+      let target = null;
+      if (e.key === 'ArrowDown') target = visible[Math.min(i + 1, visible.length - 1)];
+      else if (e.key === 'ArrowUp') target = visible[Math.max(i - 1, 0)];
+      else if (e.key === 'Home') target = visible[0];
+      else if (e.key === 'End') target = visible[visible.length - 1];
+      else if (e.key === 'Enter' || e.key === ' ') target = btn;
+      else return;
+      e.preventDefault();
+      selectPrefCat(target, true);
+    });
+  });
+  if (prefSearch) prefSearch.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowDown') return;
+    const first = document.querySelector('.v8-pref-cat.active:not([hidden])') ||
+      document.querySelector('.v8-pref-cat:not([hidden])');
+    if (first) { e.preventDefault(); selectPrefCat(first, true); }
   });
   const readForm = () => {
     const out = Object.assign({}, prefs());
