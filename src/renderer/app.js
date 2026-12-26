@@ -644,6 +644,7 @@ function drawAnnsToCanvas(canvasEl, pageIdx, scaleVal, draft) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
     (pg.anns || []).concat(draft ? [draft] : []).forEach(a => drawAnn(ctx, a));
+    scheduleThumbRefresh(pageIdx); // 雙頁/分割/連續捲動改的頁也要同步縮圖
     if (selectedId != null) {
       const sel = (pg.anns || []).find(a => a.id === selectedId);
       if (sel) {
@@ -1182,6 +1183,9 @@ function drawOverlay() {
   drawWatermarkPreview(ctx);
   const anns = curPage().anns.concat(draftAnn ? [draftAnn] : []);
   for (const a of anns) drawAnn(ctx, a);
+  /* 貼上/新增/刪除/移動/編輯文字/翻譯取代/復原等改頁操作最後都會
+     走到 drawOverlay：內容簽名有變才排程刷新縮圖（去抖動）。 */
+  scheduleThumbRefresh(current);
   const selIds = new Set(multiSel);
   if (selectedId != null) selIds.add(selectedId);
   selIds.forEach(id => {
@@ -1830,6 +1834,7 @@ function buildThumbs() {
       status('頁面已移動到第 ' + (i + 1) + ' 頁');
     });
     box.appendChild(div);
+    thumbSigs.set(i, thumbAnnSig(pg));
     thumbObserver.observe(div);
   });
 }
@@ -1837,6 +1842,9 @@ async function renderThumb(div) {
   const i = parseInt(div.dataset.index, 10);
   const pg = pages[i];
   if (!pg) return;
+  /* 同一縮圖可能被連續刷新（貼上後又刪除/移動）：只讓最後一次
+     渲染落地，舊的非同步渲染完成較晚不可覆蓋新內容。 */
+  const seq = (div._thumbSeq = (div._thumbSeq || 0) + 1);
   const canvas = div.querySelector('canvas');
   const vs = pageViewSize(pg);
   const s = thumbSize / vs.w;
@@ -1846,13 +1854,60 @@ async function renderThumb(div) {
   try {
     if (pg.imageDataUrl) {
       const img = await loadImage(pg.imageDataUrl);
+      if (seq !== div._thumbSeq) return;
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     } else if (!pg.blank && sources[pg.src]) {
       const page = await sources[pg.src].doc.getPage(pg.srcIndex + 1);
+      if (seq !== div._thumbSeq) return;
       const vp = page.getViewport({ scale: s, rotation: vs.rot });
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      if (seq !== div._thumbSeq) return;
+    }
+    /* 縮圖要跟主畫面一致：底頁之上再畫註解層。舊版只畫底頁，
+       空白文件貼上截圖（圖片註解）後縮圖仍整片空白（wang 實機）；
+       文字/圖章/標註/翻譯取代等編輯同理都不會出現在縮圖。 */
+    const anns = pg.anns || [];
+    if (anns.length) {
+      await Promise.all(anns.filter(a => a.dataUrl)
+        .map(a => loadImage(a.dataUrl).catch(() => null)));
+      if (seq !== div._thumbSeq) return;
+      const saved = { scale, curDims, curViewport };
+      scale = s;
+      curDims = { w: vs.baseW, h: vs.baseH, rot: vs.rot };
+      curViewport = null;
+      try {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        anns.forEach(a => drawAnn(ctx, a));
+      } finally {
+        scale = saved.scale; curDims = saved.curDims; curViewport = saved.curViewport;
+      }
     }
   } catch (e) { /* ignore */ }
+}
+/* 頁面內容改動後刷新該頁縮圖（不重建整排，避免捲動位置跳掉）。
+   簽名比對避免選取/重繪等無內容變化的 drawOverlay 反覆重渲染底頁。 */
+const thumbSigs = new Map();
+const thumbTimers = new Map();
+function thumbAnnSig(pg) {
+  return (pg.anns || []).map(a => [a.id, a.type, a.x, a.y, a.w, a.h, a.yTop,
+    a.text || '', a.color || '', a.bg || '', a.size || '', a.opacity,
+    a.rotation || 0, a.dataUrl ? a.dataUrl.length : 0,
+    a.points ? a.points.flat().join(',') : '',
+    a.rects ? a.rects.map(r => [r.x, r.y, r.w, r.h].join(',')).join(';') : '',
+  ].join('|')).join('~');
+}
+function refreshThumb(i) {
+  const div = document.querySelector('.thumb[data-index="' + i + '"]');
+  if (div) renderThumb(div);
+}
+function scheduleThumbRefresh(i) {
+  const pg = pages[i];
+  if (!pg) return;
+  const sig = thumbAnnSig(pg);
+  if (thumbSigs.get(i) === sig) return;
+  thumbSigs.set(i, sig);
+  clearTimeout(thumbTimers.get(i));
+  thumbTimers.set(i, setTimeout(() => refreshThumb(i), 200));
 }
 
 /* ---------- 書籤（可編輯） ---------- */
@@ -2880,6 +2935,7 @@ function addAnn(ann, pageIdx, opts) {
   pg.anns.push(ann);
   selectedId = ann.id;
   drawOverlay(); buildAnnotList(); updateProps();
+  scheduleThumbRefresh(pageIdx == null ? current : pageIdx);
   if (ann.type === 'formfield') buildFormPanel();
   if (pageIdx != null && pageIdx !== current) renderSecondPage();
   return ann;
@@ -7482,7 +7538,7 @@ window.AppBridge = {
   openDocument, pushHistory, buildAnnotList, buildFormPanel, renderPage,
   drawOverlay, esc, escapeAttr, defaultSaveName, renderFormLayer,
   getFontBytes: async () => { if (!fontBytes) fontBytes = await window.api.readFont(); return fontBytes; },
-  addAnn, setTool, disarmDrawingTool, syncThemeButtons, syncStampLabel, refreshAll, buildThumbs, renderOutline, closeDoc, showWelcome,
+  addAnn, setTool, disarmDrawingTool, syncThemeButtons, syncStampLabel, refreshAll, buildThumbs, refreshThumb, renderOutline, closeDoc, showWelcome,
   setCurrent: (i) => { current = i; },
   get tool() { return tool; },
   get selectedId() { return selectedId; },
