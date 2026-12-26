@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -142,16 +142,50 @@ pub fn parse_gpu_list(text: &str) -> Value {
     }
     Value::Array(out)
 }
+/// 電腦資訊只偵測一次存下來（與 JS 版共用家目錄快取檔），
+/// 不要每次開模型管理就重跑 PowerShell 彈命令視窗。
+fn hw_cache_file() -> Option<PathBuf> {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|h| PathBuf::from(h).join(".pdf-editor-tw-hardware.json"))
+}
+fn load_hw_cache() -> Value {
+    hw_cache_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_else(|| json!({}))
+}
+fn save_hw_cache(key: &str, value: &Value) {
+    let mut cache = load_hw_cache();
+    if !cache.is_object() { cache = json!({}); }
+    cache[key] = value.clone();
+    if let Some(f) = hw_cache_file() {
+        let _ = std::fs::write(f, cache.to_string());
+    }
+}
+fn hw_mem_cache() -> &'static Mutex<HashMap<String, Value>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 pub fn detect_gpus() -> Value {
+    if let Some(v) = hw_mem_cache().lock().unwrap().get("gpus") { return v.clone(); }
+    let cached = load_hw_cache().get("gpus").cloned();
+    if let Some(g) = cached.filter(|g| g.as_array().map(|a| !a.is_empty()).unwrap_or(false)) {
+        hw_mem_cache().lock().unwrap().insert("gpus".into(), g.clone());
+        return g;
+    }
+    let gpus = detect_gpus_uncached();
+    if gpus.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+        save_hw_cache("gpus", &gpus);
+    }
+    hw_mem_cache().lock().unwrap().insert("gpus".into(), gpus.clone());
+    gpus
+}
+fn detect_gpus_uncached() -> Value {
     #[cfg(windows)]
     {
-        let mut cmd = Command::new("powershell.exe");
+        let mut cmd = crate::util::no_window_command("powershell.exe");
         cmd.args(["-NoProfile", "-NonInteractive", "-Command",
             GPU_DETECT_SCRIPT]);
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000);
-        }
         if let Ok(out) = cmd.output() {
             return parse_gpu_list(&String::from_utf8_lossy(&out.stdout));
         }
@@ -2297,7 +2331,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
             port = find_free_port(None, false)?;
             continue;
         }
-        let mut cmd = Command::new(&server_path);
+        let mut cmd = crate::util::no_window_command(&server_path);
         let mut extra2 = extra.clone();
         extra2.extend(device_args(&device, gpu_index, gpu_layers));
         let no_mmproj = opts.get("noMmproj").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -2347,11 +2381,6 @@ fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
             }
         }
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        }
         let mut child = cmd.spawn().map_err(|e| {
             format!(
                 "啟動 llama-server 失敗：{}（錯誤種類 {:?}，OS 錯誤碼 {}）。{}【錯誤詳情】{}。",
@@ -2633,6 +2662,20 @@ pub fn parse_system_specs(text: &str) -> Value {
     })
 }
 pub fn system_specs(dir: &str) -> Value {
+    if let Some(v) = hw_mem_cache().lock().unwrap().get("system") { return v.clone(); }
+    let cached = load_hw_cache().get("system").cloned();
+    if let Some(spec) = cached.filter(|v| v.get("ramTotalBytes").map(|r| !r.is_null()).unwrap_or(false)) {
+        hw_mem_cache().lock().unwrap().insert("system".into(), spec.clone());
+        return spec;
+    }
+    let spec = system_specs_uncached(dir);
+    if spec.get("ramTotalBytes").map(|r| !r.is_null()).unwrap_or(false) {
+        save_hw_cache("system", &spec);
+    }
+    hw_mem_cache().lock().unwrap().insert("system".into(), spec.clone());
+    spec
+}
+fn system_specs_uncached(dir: &str) -> Value {
     #[cfg(windows)]
     {
         let drive = if dir.len() >= 2 && dir.as_bytes()[1] == b':' {
@@ -2640,7 +2683,7 @@ pub fn system_specs(dir: &str) -> Value {
         } else { "C:" };
         let script = format!(
             "$os=Get-CimInstance Win32_OperatingSystem; $cpu=Get-CimInstance Win32_Processor | Select-Object -First 1; $d=Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='{drive}'\";              'ramTotal|' + $os.TotalVisibleMemorySize*1024; 'ramFree|' + $os.FreePhysicalMemory*1024;              'cpuModel|' + $cpu.Name; 'cpuCores|' + $cpu.NumberOfLogicalProcessors;              'diskFree|' + $d.FreeSpace; 'diskTotal|' + $d.Size");
-        if let Ok(out) = std::process::Command::new("powershell.exe")
+        if let Ok(out) = crate::util::no_window_command("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .output()
         {
@@ -2662,7 +2705,7 @@ pub fn system_specs(dir: &str) -> Value {
         let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0);
         let (mut disk_free, mut disk_total) = (0u64, 0u64);
         let target = if dir.is_empty() { "." } else { dir };
-        if let Ok(out) = std::process::Command::new("df").args(["-kP", target]).output() {
+        if let Ok(out) = crate::util::no_window_command("df").args(["-kP", target]).output() {
             let text = String::from_utf8_lossy(&out.stdout);
             if let Some(line) = text.lines().nth(1) {
                 let f: Vec<&str> = line.split_whitespace().collect();
