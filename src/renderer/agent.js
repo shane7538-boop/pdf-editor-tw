@@ -34,9 +34,9 @@ if (host) {
   trBox.id = 'ai-tr-box';
   trBox.innerHTML =
     '<h3 class="ai-panel-title">翻譯取代原文</h3>' +
-    '<p class="hint">把英文 PDF 逐段翻成下方所選語言（預設繁體中文台灣用語）並原地取代：' +
+    '<p class="hint">把 PDF 逐段翻成下方所選語言（預設繁體中文台灣用語）並原地取代：' +
     '先產生譯文預覽，逐段勾選（譯文可直接修改）後才套用；' +
-    '套用整批可用一次 Ctrl+Z 復原，存檔時舊英文自檔案底層真移除。' +
+    '套用整批可用一次 Ctrl+Z 復原，存檔時舊原文自檔案底層真移除。' +
     '掃描件無文字層無法定位取代，請先 OCR。也可以在上方指令打「把整份文件翻譯成繁體中文並取代原文」。</p>' +
     '<div class="ai-tr-controls">' +
     '<label class="ai-tr-field"><span>範圍</span><select id="ai-tr-scope">' +
@@ -458,7 +458,7 @@ function parseRangeInput(v, pageCount) {
   });
   return [...new Set(out)].sort((a, b) => a - b);
 }
-async function collectSegments(scope) {
+async function collectSegments(scope, targetLang) {
   let pageIdxs;
   if (scope === 'doc') pageIdxs = B.pages.map((_, i) => i);
   else if (scope === 'range') {
@@ -503,7 +503,9 @@ async function collectSegments(scope) {
         text: String(b.text || '').replace(/\s*\n\s*/g, ' ').trim() }];
       units.forEach((u, ui) => {
         const text = String(u.text || '').trim();
-        if (!Core.isTranslatable(text)) return;
+        /* 依目前目標語言篩選：切換語言後重新產生預覽會重新篩選，
+           不沿用上一個目標語言的判斷（選俄文時中文段落也要翻） */
+        if (!Core.isTranslatable(text, targetLang)) return;
         /* 標題欄寬：原文短標題寬度不足放譯文（擠壓斷字），向右擴到
            同高其他區塊/頁邊前；一般段落維持原欄寬不侵入圖片欄 */
         const pageW = pg.w || 612;
@@ -589,15 +591,14 @@ async function makeTranslatePreview() {
   try {
     const scope = $('#ai-tr-scope').value;
     /* 選單 value 為語言代碼（與其他兩處一致）；提示詞用語言名稱 */
-    const lang = window.LlmCore.languageLabel($('#ai-tr-lang').value);
+    const langCode = $('#ai-tr-lang').value;
+    const lang = window.LlmCore.languageLabel(langCode);
     trStatus('收集原文段落中…');
-    const collected = await collectSegments(scope);
+    const collected = await collectSegments(scope, langCode);
     const segs = collected.segs;
     noTextPages = collected.noTextPages;
     if (!segs.length)
-      throw new Error(noTextPages
-        ? '範圍內沒有可翻譯的文字層（掃描件請先 OCR，或已是中文）'
-        : '範圍內沒有需要翻譯的段落（可能已是中文）');
+      throw new Error(Core.emptyTranslateMessage(langCode, noTextPages));
     totalSegs = segs.length;
     segOrder = new Map(segs.map((x, i) => [x.id, i]));
     /* 小模型容錯：先整批送，格式跑掉/漏段就自動拆小（半批→逐段）
@@ -866,6 +867,16 @@ if (host) {
   $('#ai-agent-run').addEventListener('click', runPlan);
   $('#ai-tr-scope').addEventListener('change', (e) => {
     $('#ai-tr-range').hidden = e.target.value !== 'range';
+  });
+  $('#ai-tr-lang').addEventListener('change', (e) => {
+    /* 切換目標語言：舊預覽是依上一個語言篩選/翻譯的，先清掉，
+       重新產生時依新語言重新篩選段落，避免套用到舊語言譯文。 */
+    if (trItems && trItems.length) {
+      trItems = null; renderTrPreview();
+      trStatus('已切換譯成' +
+        window.LlmCore.languageLabel(e.target.value) +
+        '，請重新按「產生翻譯預覽」（段落會依新語言重新篩選）。');
+    }
   });
   $('#ai-tr-plan').addEventListener('click', makeTranslatePreview);
   $('#ai-tr-run').addEventListener('click', runTranslateReplace);

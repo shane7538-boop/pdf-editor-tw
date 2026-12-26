@@ -61,7 +61,8 @@ const agentUi = fs.readFileSync(
 ok(agentUi.includes('window.LlmCore.LANGUAGES.map') &&
    agentUi.includes('id="ai-tr-lang"'),
   '翻譯取代「譯成」選單由共用清單產生（與其他兩處一致補齊）');
-ok(agentUi.includes("languageLabel($('#ai-tr-lang').value)"),
+ok(agentUi.includes("const langCode = $('#ai-tr-lang').value") &&
+   agentUi.includes('languageLabel(langCode)'),
   '翻譯取代把選單代碼轉語言名稱送提示詞');
 
 console.log('ai-language-russian-test: ' + passed + ' passed');
