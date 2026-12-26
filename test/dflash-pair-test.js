@@ -15,6 +15,12 @@ ok(MM.siblingDflash(main).includes('Q4_K_M'),'sibling挑適用');
 console.log('dflash-pair',n,'passed');
 const args=MM.buildLlamaArgs(main,8080,null,{device:'cpu'},null);
 ok(!args.includes('--mmproj')&&!args.includes('--model-draft'),'未挑選不自動配對');
-const args2=MM.buildLlamaArgs(main,8080,'/x/mmproj-a.gguf',{device:'cpu'},'/x/dflash-a.gguf');
-ok(args2.includes('--mmproj')&&args2.includes('--model-draft'),'使用者挑選才帶入');
+const args2=MM.buildLlamaArgs(main,8080,'/x/mmproj-Muse-Glimmer-1.5-30B.gguf',{device:'cpu'},'/x/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf');
+ok(args2.includes('--mmproj')&&args2.includes('--model-draft'),'使用者挑選適用者才帶入');
+/* #138 wang 情境：主模型 UD-IQ2_XXS 未挑選不自動配；挑異家族略過並說明 */
+const wangMain='/x/Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf';
+ok(!MM.buildLlamaArgs(wangMain,8080,null,{device:'gpu'},null).includes('--model-draft'),'wang情境未挑選不自動配加速檔');
+const skipped=MM.buildLlamaArgsWithNotes(wangMain,8080,null,{device:'cpu'},'/x/dflash-gemma4-E2B-Q4_K_M.gguf');
+ok(!skipped.args.includes('--model-draft')&&skipped.notes.join(' ').includes('已略過不適用的加速檔'),'挑異家族加速檔略過並說明');
+ok(MM.buildLlamaArgs(wangMain,8080,null,{device:'cpu'},'/x/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf').includes('--model-draft'),'同家族量化不同挑選可帶入（載入失敗再退回停用）');
 console.log('total',n);

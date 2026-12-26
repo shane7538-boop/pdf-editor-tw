@@ -32,8 +32,11 @@ const check = (n, ok, d) => { ok ? pass++ : fail++;
   const api = Llm.normalizeConfig({ llmEngine: 'api', llmApiModel: 'm',
     llmApiKey: 'k', llmReasoningEffort: 'low', llmMaxTokens: 100 });
   const apiBody = Llm.buildChatBody(api, [], true);
-  check('api 不送 chat_template_kwargs', !('chat_template_kwargs' in apiBody) &&
-    !('reasoning_effort' in apiBody) && apiBody.max_tokens === 100);
+  /* #138 審查：雲端不送 max_tokens（部分新模型拒收/推理模型截斷），
+     原本能用的雲端模型維持不送、由服務商預設 */
+  check('api 不送 chat_template_kwargs/reasoning/max_tokens',
+    !('chat_template_kwargs' in apiBody) &&
+    !('reasoning_effort' in apiBody) && !('max_tokens' in apiBody));
   const ollama = Llm.normalizeConfig({ llmEngine: 'ollama',
     llmOllamaModel: 'm', llmReasoningEffort: 'low', llmMaxTokens: 100 });
   const ollamaBody = Llm.buildChatBody(ollama, [], true);

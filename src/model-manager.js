@@ -623,7 +623,10 @@ function auxApplicable(auxName, mainName, size) {
   if (size != null && size > 0 && size < AUX_MIN_BYTES)
     return { ok: false, reason: '加速輔助檔太小（' + formatBytes(size) + '），疑似殘檔或不適用' };
   const mk = familyKey(mainName), ak = familyKey(auxName);
-  if (!mk || !ak || !(ak === mk || ak.includes(mk) || mk.includes(ak)))
+  /* 包含判斷加長度下限，避免家族鍵太短（如 "m"）誤配異家族加速檔 */
+  const containsOk = Math.min(mk.length, ak.length) >= 4 &&
+    (ak.includes(mk) || mk.includes(ak));
+  if (!mk || !ak || !(ak === mk || containsOk))
     return { ok: false, reason: '加速檔與主模型家族/版本不對應（' + ak + ' ≠ ' + mk + '）' };
   return { ok: true, reason: '' };
 }
@@ -707,14 +710,34 @@ function findMtpPair(files, mainName) { return pickAux(files, mainName, isMtpAux
    resolveDevice 驗證；此處再白名單化，避免任意參數注入。
    CPU: --n-gpu-layers 0；GPU: --device Vulkan<idx> --n-gpu-layers <n> */
 function buildLlamaArgs(modelPath, port, mmprojPath, deviceOpts, draftPath) {
+  return buildLlamaArgsWithNotes(modelPath, port, mmprojPath, deviceOpts, draftPath).args;
+}
+/* 同 buildLlamaArgs，另回傳略過不適用輔助檔的說明（啟動訊息明說）。
+   #138：挑選了但與主模型家族不對應/太小的加速檔直接略過，
+   不讓它弄壞啟動；適用但載入仍失敗時由 startLlama 退回停用重啟。 */
+function buildLlamaArgsWithNotes(modelPath, port, mmprojPath, deviceOpts, draftPath) {
+  const notes = [];
   const args = ['--model', String(modelPath), '--host', '127.0.0.1',
     '--port', String(parseInt(port, 10) || LLAMA_DEFAULT_PORT)];
   /* 視覺/加速模型由使用者自行挑選，不自動配對：未選（null/false）就不帶入 */
   const mm = (typeof mmprojPath === 'string' && mmprojPath) ? mmprojPath : '';
-  if (mm && !isAuxModel(modelPath)) args.push('--mmproj', String(mm));
-  /* 加速模型由使用者自行挑選：有選 draftPath 才帶入推測解碼。
-     draftPath=false 明確停用（啟動失敗退回時用）。 */
-  const draft = (typeof draftPath === 'string' && draftPath && draftPath !== '__builtin__') ? draftPath : '';
+  if (mm && !isAuxModel(modelPath)) {
+    if (isMmproj(mm) && /\.gguf$/i.test(mm)) args.push('--mmproj', String(mm));
+    else notes.push('已略過挑選的視覺檔（不是 mmproj GGUF）：' + path.basename(mm));
+  }
+  /* draftPath=false 明確停用（啟動失敗退回時用）。 */
+  let draft = (typeof draftPath === 'string' && draftPath && draftPath !== '__builtin__') ? draftPath : '';
+  if (draft && !isAuxModel(modelPath)) {
+    const size = (() => { try { return fs.statSync(draft).size; } catch (e) { return null; } })();
+    const applicable = (isDflash(draft) || isMtpAux(draft)) && /\.gguf$/i.test(draft)
+      ? auxApplicable(path.basename(draft), path.basename(String(modelPath)), size)
+      : { ok: false, reason: '不是 dflash/mtp GGUF' };
+    if (!applicable.ok) {
+      notes.push('已略過不適用的加速檔 ' + path.basename(draft) +
+        '（' + applicable.reason + '），改為不用加速啟動');
+      draft = '';
+    }
+  }
   if (!isAuxModel(modelPath) && draft) {
     args.push('--model-draft', String(draft),
       '--spec-type', isMtpAux(draft) ? 'draft-mtp' : 'draft-dflash',
@@ -733,7 +756,7 @@ function buildLlamaArgs(modelPath, port, mmprojPath, deviceOpts, draftPath) {
   } else if (d.device === 'cpu') {
     args.push('--n-gpu-layers', '0');
   }
-  return args;
+  return { args, notes };
 }
 
 /* ---------- GPU 偵測與裝置解析 ----------
@@ -1455,7 +1478,8 @@ function createInferenceManager(deps) {
         port = await findFreePort(0);
         continue;
       }
-      const args = buildLlamaArgs(modelPath, port, opts.noMmproj ? false : (opts.mmprojPath || null), dev, opts.noDflash ? false : (opts.draftPath || null));
+      const built = buildLlamaArgsWithNotes(modelPath, port, opts.noMmproj ? false : (opts.mmprojPath || null), dev, opts.noDflash ? false : (opts.draftPath || null));
+      const args = built.args;
       const usedMmproj = args.includes('--mmproj');
       const usedDflash = args.includes('--model-draft') || args.includes('draft-mtp');
       const auxName = flag => { const i = args.indexOf(flag); return i >= 0 ? path.basename(args[i+1]) : ''; };
@@ -1510,7 +1534,8 @@ function createInferenceManager(deps) {
           gpuLayers: dev.gpuLayers, gpuName: dev.gpuName,
           deviceNote: dev.note +
             (usedMmproj ? '；輔助檔・視覺 mmproj 已配對（' + auxName('--mmproj') + '）' : '') +
-            (usedDflash ? '；輔助檔・' + (isMtpAux(auxName('--model-draft')) ? 'MTP' : 'DFlash') + ' 加速已配對（' + auxName('--model-draft') + '）' : ''),
+            (usedDflash ? '；輔助檔・' + (isMtpAux(auxName('--model-draft')) ? 'MTP' : 'DFlash') + ' 加速已配對（' + auxName('--model-draft') + '）' : '') +
+            (built.notes.length ? '；' + built.notes.join('；') : ''),
           mmproj: auxName('--mmproj'), dflash: auxName('--model-draft'),
           specType: auxName('--spec-type'),
           pid: thisChild.pid || null,
@@ -1661,7 +1686,7 @@ module.exports = {
   parseGpuList, detectGpus, resolveDevice, GPU_DETECT_SCRIPT,
   llamaRuntimeDir, llamaRuntimeServerPath, llamaRuntimeInfo,
   bundledLlamaDirs, bundledLlamaServerPath, findFreePort, isPortInUseLog,
-  installLlamaRuntime, extractRuntimeZip, isRuntimeEntry, buildLlamaArgs,
+  installLlamaRuntime, extractRuntimeZip, isRuntimeEntry, buildLlamaArgs, buildLlamaArgsWithNotes,
   isMmproj, isDflash, isMtpAux, hasBuiltinMtp, isAuxModel, findMmprojPair, findDflashPair, findMtpPair, siblingMmproj, siblingDflash, siblingMtp, familyKey, auxApplicable, classifyAux, pruneInapplicableAux, AUX_MIN_BYTES,
   createInferenceManager, defaultInference, describeLlamaExit, systemSpecs,
   LLAMA_CORE_FILES, checkLlamaServerFiles, llamaFilesError,

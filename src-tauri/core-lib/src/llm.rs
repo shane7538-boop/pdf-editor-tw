@@ -9,6 +9,7 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 /// #28 使用者停止生成時的錯誤標記（與 llm-core.js CHAT_ABORTED_CODE 同值）。
@@ -298,7 +299,10 @@ pub fn build_chat_body(cfg: &LlmConfig, messages: &Value) -> Value {
         "messages": messages,
         "stream": cfg.stream,
     });
-    if cfg.max_tokens > 0 && cfg.engine != "ollama" {
+    // #138 審查：max_tokens 只送內建 llama.cpp。雲端 API 規格不一
+    // （部分新模型拒收 max_tokens、推理模型把思考算進上限而截斷），
+    // 原本能用的雲端模型不能因本機防卡死參數被弄壞（與 llm-core.js 同規格）。
+    if cfg.max_tokens > 0 && cfg.engine == "llama" {
         body["max_tokens"] = json!(cfg.max_tokens);
     }
     if cfg.engine == "llama" && !cfg.reasoning_effort.is_empty() {
@@ -327,17 +331,64 @@ pub fn chat(
     timeout: Duration,
     on_delta: impl FnMut(&str),
 ) -> Result<String, String> {
-    chat_cancellable(cfg, messages, timeout, on_delta, &AtomicBool::new(false))
+    chat_inner(cfg, messages, timeout, on_delta, &AtomicBool::new(false))
 }
 
-/// #28 可取消版：cancel 旗標被設起後，在下一個串流段落（或非串流讀取
-/// 區塊）檢查點立即丟棄回應 reader、關閉 HTTP 連線，後端（API /
-/// llama-server / Ollama）收到斷線即停止生成，不再只是丟棄 delta；
-/// 中止後不再回呼 on_delta，錯誤回 CHAT_ABORTED 標記。送出前已取消
-/// 則完全不發請求。限制：ureq 阻塞式讀取無法在「尚未收到任何位元組」
-/// 時即時打斷，取消會在收到回應標頭／下一段串流時生效並關閉連線；
-/// 串流模式（預設）下即下一個 token 的時間內生效。
+/// #28/#138 可取消版：請求跑在 worker thread，本函式輪詢取消旗標。
+/// 按取消立即回 CHAT_ABORTED（介面真停，不等模型吐出下一個
+/// 位元組）；worker 在下一個檢查點丟棄 reader 關閉 HTTP 連線，
+/// 後端收到斷線即停止生成，中止後不再回呼 on_delta。worker 最遲
+/// 在整體逾時後結束，不會無限期殘留。送出前已取消則不發請求。
 pub fn chat_cancellable(
+    cfg: &LlmConfig,
+    messages: &Value,
+    timeout: Duration,
+    on_delta: impl FnMut(&str) + Send + 'static,
+    cancel: Arc<AtomicBool>,
+) -> Result<String, String> {
+    if cancel.load(Ordering::SeqCst) {
+        return Err(CHAT_ABORTED.to_string());
+    }
+    let cfg_owned = cfg.clone();
+    let messages_owned = messages.clone();
+    let cancel_worker = cancel.clone();
+    let (tx, rx) = mpsc::channel::<Result<String, String>>();
+    std::thread::spawn(move || {
+        let mut on_delta = on_delta;
+        let flag = cancel_worker.clone();
+        let result = chat_inner(
+            &cfg_owned,
+            &messages_owned,
+            timeout,
+            move |delta| {
+                if !flag.load(Ordering::SeqCst) {
+                    on_delta(delta);
+                }
+            },
+            &cancel_worker,
+        );
+        let _ = tx.send(result);
+    });
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(CHAT_ABORTED.to_string());
+        }
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(CHAT_ABORTED.to_string());
+                }
+                return result;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("LLM 工作執行失敗（worker 中斷）。".to_string());
+            }
+        }
+    }
+}
+
+fn chat_inner(
     cfg: &LlmConfig,
     messages: &Value,
     timeout: Duration,
@@ -676,6 +727,16 @@ mod tests {
         assert!(body.get("max_tokens").is_none());
         let msg = friendly_error(&cfg, None, "request timed out");
         assert!(msg.contains("模型逾時沒有回完"), "{}", msg);
+        // #138 審查：雲端 API 不送 max_tokens/reasoning（原本能用的
+        // 雲端模型不能被本機防卡死參數弄壞）
+        let api = normalize_config(&json!({
+            "llmEngine": "api", "llmApiModel": "m", "llmApiKey": "k",
+            "llmReasoningEffort": "low", "llmMaxTokens": 100
+        }));
+        let body = build_chat_body(&api, &json!([]));
+        assert!(body.get("max_tokens").is_none(), "{}", body);
+        assert!(body.get("reasoning_effort").is_none(), "{}", body);
+        assert!(body.get("chat_template_kwargs").is_none(), "{}", body);
     }
 
     #[test]
@@ -789,13 +850,13 @@ mod tests {
             .unwrap()
             .port();
         let cfg = ollama_cfg(&format!("http://127.0.0.1:{}", port));
-        let cancel = AtomicBool::new(true);
+        let cancel = Arc::new(AtomicBool::new(true));
         let err = chat_cancellable(
             &cfg,
             &json!([{ "role": "user", "content": "hi" }]),
             Duration::from_secs(10),
             |_| panic!("取消後不應回呼 delta"),
-            &cancel,
+            cancel,
         )
         .unwrap_err();
         assert_eq!(err, CHAT_ABORTED);
@@ -872,22 +933,76 @@ mod tests {
         let cfg = ollama_cfg(&format!("http://127.0.0.1:{}", port));
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_in_delta = cancel.clone();
-        let mut deltas: Vec<String> = Vec::new();
+        let deltas = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let deltas_in_cb = deltas.clone();
         let err = chat_cancellable(
             &cfg,
             &json!([{ "role": "user", "content": "hi" }]),
             Duration::from_secs(10),
-            |d| {
-                deltas.push(d.to_string());
+            move |d| {
+                deltas_in_cb.lock().unwrap().push(d.to_string());
                 // 收到第一段就模擬使用者按「停止生成」
                 cancel_in_delta.store(true, Ordering::SeqCst);
             },
-            &cancel,
+            cancel,
         )
         .unwrap_err();
         assert_eq!(err, CHAT_ABORTED);
-        assert_eq!(deltas, vec!["第一段".to_string()], "停止後不再累積 delta");
+        assert_eq!(*deltas.lock().unwrap(), vec!["第一段".to_string()],
+            "停止後不再累積 delta");
         assert!(server.join().unwrap(), "server 應看到連線被關閉");
+    }
+
+    #[test]
+    fn chat_cancel_with_no_output_returns_immediately() {
+        // #138 審查：模型無輸出（連回應標頭都不送）時按取消要真停，
+        // 不能等整體逾時。mock server 收完請求後沉默 10 秒。
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 65536];
+            let mut req = String::new();
+            loop {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                req.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if let Some(pos) = req.find("\r\n\r\n") {
+                    let headers = req[..pos].to_lowercase();
+                    let want: usize = headers
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    if req.len() - (pos + 4) >= want {
+                        break;
+                    }
+                }
+            }
+            thread::sleep(Duration::from_secs(10));
+        });
+        let cfg = ollama_cfg(&format!("http://127.0.0.1:{}", port));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_later = cancel.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            cancel_later.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let err = chat_cancellable(
+            &cfg,
+            &json!([{ "role": "user", "content": "hi" }]),
+            Duration::from_secs(30),
+            |_| panic!("無輸出不應回呼 delta"),
+            cancel,
+        )
+        .unwrap_err();
+        assert_eq!(err, CHAT_ABORTED);
+        assert!(started.elapsed() < Duration::from_secs(3),
+            "取消應立即返回，實際 {:?}", started.elapsed());
+        drop(server);
     }
 
     #[test]

@@ -113,7 +113,8 @@ const baseOpts = {
       { stderr: 'error loading mmproj model: incompatible', exit: 1 },
       { healthy: true }
     ]);
-    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu', mmprojPath: path.join(modelDir, 'mmproj-f16.gguf') }));
+    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu',
+      mmprojPath: path.join(modelDir, 'mmproj-f16.gguf') }));
     ok(calls[0].args.includes('--mmproj') && !calls[1].args.includes('--mmproj'),
       'mmproj 失敗後拿掉 --mmproj 重試');
     ok(/純文字模式/.test(r.deviceNote), '結果標示純文字退回：' + r.deviceNote);
@@ -121,21 +122,28 @@ const baseOpts = {
     fs.unlinkSync(path.join(modelDir, 'mmproj-f16.gguf'));
   }
 
-  /* 2b) dflash 載入失敗 -> 不用加速退回（主模型正常啟動） */
+  /* 2b) dflash 載入失敗 -> 不用加速退回（主模型正常啟動）。
+     wang 情境：主模型 UD-IQ2_XXS、使用者挑同家族 Q4_K_M 加速檔，
+     載入失敗（錯誤訊息未必含 dflash 字樣）自動停用加速重啟。 */
   {
-    fs.writeFileSync(path.join(modelDir, 'dflash-model-Q4_K_M.gguf'), 'dflash-dummy');
+    const wangModel = path.join(modelDir, 'Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf');
+    const wangDraft = path.join(modelDir, 'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf');
+    fs.writeFileSync(wangModel, 'GGUF-dummy');
+    const fd = fs.openSync(wangDraft, 'w');
+    fs.ftruncateSync(fd, 60 * 1024 * 1024); fs.closeSync(fd);
     const { mgr, calls } = makeManager([
-      { stderr: 'error loading dflash draft model: incompatible', exit: 1 },
+      { stderr: 'failed to load model: unknown architecture', exit: 1 },
       { healthy: true }
     ]);
-    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu', draftPath: path.join(modelDir, 'dflash-model-Q4_K_M.gguf') }));
+    const r = await mgr.start(Object.assign({}, baseOpts,
+      { deviceMode: 'cpu', modelPath: wangModel, draftPath: wangDraft }));
     ok(calls[0].args.includes('--model-draft') &&
        calls[0].args.includes('draft-dflash') &&
        !calls[1].args.includes('--model-draft'),
       'dflash 失敗後拿掉加速參數重試');
     ok(/不用加速/.test(r.deviceNote), '結果標示不用加速退回：' + r.deviceNote);
     await mgr.stop();
-    fs.unlinkSync(path.join(modelDir, 'dflash-model-Q4_K_M.gguf'));
+    fs.unlinkSync(wangDraft); fs.unlinkSync(wangModel);
   }
 
   /* 3) 缺檔預檢：明確報哪個檔、不 spawn */

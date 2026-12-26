@@ -67,7 +67,7 @@ pub async fn llm_chat(
             |delta| {
                 let _ = on_delta.send(delta.to_string());
             },
-            &cancel_for_task,
+            cancel_for_task,
         )
     })
     .await
