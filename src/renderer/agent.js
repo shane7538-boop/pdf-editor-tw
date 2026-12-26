@@ -519,6 +519,13 @@ async function collectSegments(scope, targetLang) {
         const isHeading = (u.fontSize || 12) >= 13;
         if (isHeading && u.w < 300)
           u.w = Math.max(u.w, Math.min(rightLimit - u.x, Math.max(300, u.w * 2.4)));
+        /* #193 短標題（如「詳細資訊」字級未達標題門檻）譯俄文變長被
+           小框截斷：單行短中文段落向右擴到鄰欄/頁邊前；時刻表長列
+           不符合短段條件，維持不擴寬不壓圖示。 */
+        const hanCount = (text.match(/[\u3400-\u9fff]/g) || []).length;
+        if (!isHeading && hanCount >= 1 && hanCount <= 8 &&
+            text.length <= 12 && u.w < 220)
+          u.w = Math.max(u.w, Math.min(rightLimit - u.x, Math.max(220, u.w * 3)));
         segs.push({ id: 'p' + (pi + 1) + 'b' + bi + (parts ? 's' + ui : ''), page: pi,
           x: u.x, y: u.y, w: u.w, h: u.h, lines: u.lines || null,
           fontSize: u.fontSize || 12, lineHeight: u.lineHeight || 1.3,
@@ -782,6 +789,18 @@ async function runTranslateReplace() {
     });
   if (!picks.length) { trStatus('沒有勾選任何段落'); return; }
   if (picks.some(p => !p.translated)) { trStatus('有勾選段落的譯文是空的，請填寫或取消勾選'); return; }
+  /* #193 執行前再驗殘留：預覽手改/舊預覽若仍含中文（目標非中文/
+     非日文），不執行、不計入已取代，請改好或取消勾選那幾段。 */
+  const runLang = ($('#ai-tr-lang') || {}).value || '';
+  const residual = picks.filter(p =>
+    !Core.validateTranslation(p.orig || '', p.translated, runLang).ok &&
+    /殘留/.test(Core.validateTranslation(p.orig || '', p.translated, runLang).reason));
+  if (residual.length) {
+    trStatus('有 ' + residual.length + ' 段譯文仍殘留中文（例如「' +
+      residual[0].translated.slice(0, 40) +
+      '」），未執行取代。請在預覽改掉中文或取消勾選那幾段，再按執行。');
+    return;
+  }
   busy = true;
   const viewBefore = captureViewState();
   const before = B.snapshotState();
