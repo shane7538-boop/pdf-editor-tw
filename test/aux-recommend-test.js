@@ -35,4 +35,12 @@ ok(src.includes('data-mm-tab="recommend"') && src.includes('data-mm-tab="search"
    src.includes('data-mm-pane="recommend"') && src.includes('data-mm-pane="search"'),'設定頁籤推薦/搜尋分開');
 ok(src.includes('建議使用視覺模型') && src.includes('建議使用加速模型'),'我的模型視覺/加速都顯示建議');
 ok(src.includes('gemma-4-E2B 為優先推薦') && !src.includes('Qwen2.5 等'),'推薦頁 gemma-4-E2B 優先');
+const loraFile={name:'Muse-Glimmer-1.5-30B-LoRA.gguf',size:8.2e6};
+ok(T.classifyModelFile(loraFile.name).auxType==='adapter','LoRA 分類為適配器');
+ok(!T.isTinyAux(loraFile),'LoRA 小檔案不標太小不適用');
+ok(T.modelFileNote(loraFile).includes('不會自動套用') && T.modelFileNote(loraFile).includes('自行挑選'),'LoRA 說明不自動套用');
+ok(T.auxPriorityNote('adapter',false).includes('不會自動套用'),'LoRA 下載備註自行挑選');
+ok(src.includes('data-aux-lora') && src.includes('loraPath: auxChoice(model).loraPath'),'我的模型 LoRA 自選並傳給啟動');
+ok((src.match(/data-delete-aux/g)||[]).length>=2 && src.includes("data-aux-kind") && src.includes('auxOnly: true'),'視覺/加速/LoRA 選單後刪除單一檔案');
+ok(src.includes('只刪除這個檔案，不刪主模型和其他輔助檔'),'刪除確認明說只刪單檔');
 console.log('aux-recommend',n,'passed');

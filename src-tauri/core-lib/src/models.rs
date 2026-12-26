@@ -315,10 +315,18 @@ pub fn build_llama_args(model_path: &str, port: u64, extra: &[String]) -> Vec<St
 /// 輔助檔判定：mmproj（視覺投影）/ dflash（推測解碼草稿模型）
 /// 都不能單獨啟動，下載主模型時自動配對、啟動時自動帶入。
 pub fn is_mtp_aux_name(name: &str) -> bool {
-    let n = name.to_lowercase();
+    let n = name.to_lowercase().replace('\\', "/");
     let base = n.rsplit('/').next().unwrap_or(&n);
     n.contains("mtp") && (base.starts_with("mtp-") || base.starts_with("mtp_")
         || n.contains("/mtp/") || n.contains("mtp-draft") || n.contains("draft-mtp"))
+}
+pub fn is_lora_name(name: &str) -> bool {
+    let n = name.to_lowercase().replace('\\', "/");
+    let base = n.rsplit('/').next().unwrap_or(&n);
+    ["lora", "adapter"].iter().any(|marker| {
+        base.split(['-', '_', '.']).any(|seg| seg == *marker)
+            || n.contains(&format!("/{}/", marker))
+    })
 }
 pub fn has_builtin_mtp(name: &str) -> bool {
     !is_aux_model_name(name) && name.to_lowercase().contains("mtp")
@@ -326,6 +334,7 @@ pub fn has_builtin_mtp(name: &str) -> bool {
 pub fn is_aux_model_name(name: &str) -> bool {
     let n = name.to_lowercase();
     n.contains("mmproj") || n.contains("dflash") || is_mtp_aux_name(name)
+        || is_lora_name(name)
 }
 fn quant_tag(name: &str) -> &'static str {
     let q = name.to_uppercase();
@@ -404,6 +413,8 @@ pub fn aux_family_key(name: &str) -> String {
         let is_aux_marker = seg == "mtp"
             || seg == "mmproj"
             || seg == "draft"
+            || seg == "lora"
+            || seg == "adapter"
             || (seg.starts_with("dflash")
                 && seg[6..].chars().all(|c| c.is_ascii_digit()));
         if is_aux_marker {
@@ -464,25 +475,28 @@ pub fn aux_applicable(aux_name: &str, main_name: &str, size: Option<u64>) -> Res
 /// 載入失敗），與 JS 版行為不一致，現改為同規格。挑選了但與主模型
 /// 家族不對應/太小的加速檔直接略過並回傳說明，不讓它弄壞啟動；
 /// 挑選且適用但載入仍失敗時，由 start_llama 退回不用加速重啟。
-/// 回傳 (args, mmproj 名, draft 名, 說明)。
+/// 回傳 (args, mmproj 名, draft 名, LoRA 名, 說明)。
 pub fn aux_llama_args(
     model_path: &str,
     mmproj_choice: Option<&str>,
     draft_choice: Option<&str>,
+    lora_choice: Option<&str>,
     no_mmproj: bool,
     no_dflash: bool,
+    no_lora: bool,
     gpu: bool,
-) -> (Vec<String>, String, String, Vec<String>) {
+) -> (Vec<String>, String, String, String, Vec<String>) {
     let mut args = Vec::new();
     let mut mm_name = String::new();
     let mut draft_name = String::new();
+    let mut lora_name = String::new();
     let mut notes: Vec<String> = Vec::new();
     let main_name = Path::new(model_path)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     if is_aux_model_name(&main_name) {
-        return (args, mm_name, draft_name, notes);
+        return (args, mm_name, draft_name, lora_name, notes);
     }
     if !no_mmproj {
         if let Some(mm) = mmproj_choice.map(str::trim).filter(|x| !x.is_empty()) {
@@ -546,7 +560,27 @@ pub fn aux_llama_args(
             None => {}
         }
     }
-    (args, mm_name, draft_name, notes)
+    // LoRA 由使用者自行挑選：未選就不套用，不自動配對；明確選了
+    // 就帶入 --lora，載入失敗由 start_llama 退回不用 LoRA 重啟。
+    if !no_lora {
+        if let Some(lora) = lora_choice.map(str::trim).filter(|x| !x.is_empty()) {
+            let name = Path::new(lora)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if is_lora_name(&name) && name.to_lowercase().ends_with(".gguf") {
+                lora_name = name;
+                args.push("--lora".to_string());
+                args.push(lora.to_string());
+            } else {
+                notes.push(format!(
+                    "已略過挑選的 LoRA 檔（不是 LoRA GGUF）：{}",
+                    name
+                ));
+            }
+        }
+    }
+    (args, mm_name, draft_name, lora_name, notes)
 }
 
 /// 推薦清單（與 JS 版 RECOMMENDED 同步；大小為約略值，
@@ -1304,6 +1338,47 @@ pub fn list_local_models(dir: &Path) -> Value {
     Value::Array(out)
 }
 
+/// 刪除模型檔：aux_only=true 只刪使用者選到的單一輔助檔（視覺/加速/LoRA），
+/// 不連主模型或其他輔助檔一起刪；aux_only=false 刪主模型與同資料夾輔助檔。
+/// 路徑必須在模型資料夾內，aux_only 只接受輔助檔 GGUF，避免誤刪主模型。
+pub fn delete_model_files(dir: &Path, target: &Path, aux_only: bool)
+    -> Result<Vec<String>, String> {
+    let canon_dir = dir.canonicalize().map_err(|e| e.to_string())?;
+    let canon = target.canonicalize()
+        .map_err(|e| format!("模型檔案不存在：{}", e))?;
+    if canon == canon_dir || !canon.starts_with(&canon_dir) {
+        return Err("拒絕刪除模型資料夾外的檔案".to_string());
+    }
+    if aux_only {
+        let name = canon.file_name().unwrap_or_default().to_string_lossy();
+        if !is_aux_model_name(&name)
+            || !name.to_lowercase().ends_with(".gguf") {
+            return Err("拒絕刪除：不是視覺/加速/LoRA 輔助檔".to_string());
+        }
+        std::fs::remove_file(&canon)
+            .map_err(|e| format!("刪除失敗（檔案可能被占用）：{}", e))?;
+        return Ok(vec![canon.to_string_lossy().into_owned()]);
+    }
+    let mut deleted = Vec::new();
+    let parent = canon.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    if let Ok(rd) = std::fs::read_dir(&parent) {
+        for e in rd.flatten() {
+            let p = e.path();
+            let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+            if p == canon || is_aux_model_name(&n)
+                || n.ends_with(".part") || n == ".model.json" {
+                if std::fs::remove_file(&p).is_ok() {
+                    deleted.push(p.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    if deleted.is_empty() {
+        return Err("刪除失敗（檔案可能被占用）".to_string());
+    }
+    Ok(deleted)
+}
+
 /* ---------- llama-server 偵測 ---------- */
 
 pub fn detect_llama_server(
@@ -1850,6 +1925,7 @@ struct Inference {
     device_note: String,
     mmproj: String,
     dflash: String,
+    lora: String,
     pid: Option<u32>,
     started_at: String,
     child: Option<Child>,
@@ -1876,7 +1952,7 @@ fn status_json(inf: &Inference) -> Value {
         "bundled": inf.bundled, "pid": inf.pid, "startedAt": inf.started_at,
         "device": inf.device, "gpuIndex": inf.gpu_index,
         "gpuLayers": inf.gpu_layers, "gpuName": inf.gpu_name,
-        "deviceNote": inf.device_note, "mmproj": inf.mmproj, "dflash": inf.dflash
+        "deviceNote": inf.device_note, "mmproj": inf.mmproj, "dflash": inf.dflash, "lora": inf.lora
     })
 }
 
@@ -1996,13 +2072,14 @@ pub fn start_inference(
 }
 
 /// llama 啟動失敗（結構化）：退回判斷只看「這次啟動參數有沒有帶
-/// --model-draft/draft-mtp/--mmproj」＋「程序結束或啟動逾時」，
+/// --model-draft/draft-mtp/--mmproj/--lora」＋「程序結束或啟動逾時」，
 /// 不看 llama-server 輸出文字——無輸出崩潰（stderr 為空）或無輸出
 /// 逾時時，錯誤訊息不含任何英文關鍵字，靠關鍵字判斷會漏退回（#138）。
 struct LlamaStartError {
     message: String,
     used_draft: bool,
     used_mmproj: bool,
+    used_lora: bool,
     exited_or_timed_out: bool,
 }
 impl From<&str> for LlamaStartError {
@@ -2010,19 +2087,20 @@ impl From<&str> for LlamaStartError {
 }
 impl From<String> for LlamaStartError {
     fn from(message: String) -> Self {
-        LlamaStartError { message, used_draft: false, used_mmproj: false,
+        LlamaStartError { message, used_draft: false, used_mmproj: false, used_lora: false,
             exited_or_timed_out: false }
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum AuxFallback { Draft, Mmproj }
+enum AuxFallback { Draft, Lora, Mmproj }
 /// 帶了加速/視覺檔且程序結束或逾時 -> 退回不用該輔助檔重試一次
 /// （先加速、後視覺；已退回過的不重複，避免無限重試）。
 /// spawn 失敗/缺檔/參數錯誤等非結束/逾時失敗不退回（拿掉輔助檔也沒用）。
-fn aux_fallback_for(e: &LlamaStartError, no_dflash: bool, no_mmproj: bool)
-    -> Option<AuxFallback> {
+fn aux_fallback_for(e: &LlamaStartError, no_dflash: bool, no_mmproj: bool,
+    no_lora: bool) -> Option<AuxFallback> {
     if !e.exited_or_timed_out { return None; }
     if e.used_draft && !no_dflash { return Some(AuxFallback::Draft); }
+    if e.used_lora && !no_lora { return Some(AuxFallback::Lora); }
     if e.used_mmproj && !no_mmproj { return Some(AuxFallback::Mmproj); }
     None
 }
@@ -2036,7 +2114,8 @@ fn start_llama(opts: &Value) -> Result<Value, String> {
     let mut force_cpu = false;
     let mut no_mmproj = false;
     let mut no_dflash = false;
-    for _ in 0..4 {
+    let mut no_lora = false;
+    for _ in 0..6 {
         match start_llama_once(&cur) {
             Ok(mut r) => {
                 if !notes.is_empty() {
@@ -2055,11 +2134,17 @@ fn start_llama(opts: &Value) -> Result<Value, String> {
                 return Ok(r);
             }
             Err(e) => {
-                match aux_fallback_for(&e, no_dflash, no_mmproj) {
+                match aux_fallback_for(&e, no_dflash, no_mmproj, no_lora) {
                     Some(AuxFallback::Draft) => {
                         notes.push("DFlash/MTP 加速輔助檔載入失敗，已自動改為不用加速啟動（主模型正常使用，請確認 dflash 與主模型版本對應）".to_string());
                         no_dflash = true;
                         cur["noDflash"] = json!(true);
+                        continue;
+                    }
+                    Some(AuxFallback::Lora) => {
+                        notes.push("LoRA 載入失敗，已自動改為不用 LoRA 啟動（主模型正常使用，請確認 LoRA 與主模型家族/版本對應）".to_string());
+                        no_lora = true;
+                        cur["noLora"] = json!(true);
                         continue;
                     }
                     Some(AuxFallback::Mmproj) => {
@@ -2217,16 +2302,20 @@ fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
         extra2.extend(device_args(&device, gpu_index, gpu_layers));
         let no_mmproj = opts.get("noMmproj").and_then(|v| v.as_bool()).unwrap_or(false);
         let no_dflash = opts.get("noDflash").and_then(|v| v.as_bool()).unwrap_or(false);
+        let no_lora = opts.get("noLora").and_then(|v| v.as_bool()).unwrap_or(false);
         // #168/#138 使用者自行挑選的視覺/加速檔（前端 auxChoice）；
         // 未挑選不自動配對，不適用者略過並在 deviceNote 明說。
         let mmproj_choice = get_str(opts, "mmprojPath");
         let draft_choice = get_str(opts, "draftPath");
-        let (aux_args, aux_mmproj, aux_dflash, aux_notes) = aux_llama_args(
+        let lora_choice = get_str(opts, "loraPath");
+        let (aux_args, aux_mmproj, aux_dflash, aux_lora, aux_notes) = aux_llama_args(
             &model_path,
             Some(&mmproj_choice),
             Some(&draft_choice),
+            Some(&lora_choice),
             no_mmproj,
             no_dflash,
+            no_lora,
             device == "gpu",
         );
         extra2.extend(aux_args);
@@ -2234,6 +2323,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
         // 退回判斷依據：這次參數實際帶了什麼（不看輸出文字）
         let used_draft = args.iter().any(|a| a == "--model-draft" || a == "draft-mtp");
         let used_mmproj = args.iter().any(|a| a == "--mmproj");
+        let used_lora = args.iter().any(|a| a == "--lora");
         let err_context = format!(
             "llama-server：{}；模型：{}；啟動參數：{}；工作目錄：{}；執行裝置：{}",
             server_path,
@@ -2345,14 +2435,16 @@ fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
                 bundled,
                 device: device.clone(), gpu_index, gpu_layers,
                 gpu_name: gpu_name.clone(),
-                device_note: format!("{}{}{}{}", device_note,
+                device_note: format!("{}{}{}{}{}", device_note,
                     if aux_mmproj.is_empty() { String::new() }
                     else { format!("；輔助檔・視覺 mmproj 已配對（{}）", aux_mmproj) },
                     if aux_dflash.is_empty() { String::new() }
                     else { format!("；輔助檔・DFlash/MTP 加速已配對（{}）", aux_dflash) },
+                    if aux_lora.is_empty() { String::new() }
+                    else { format!("；輔助檔・LoRA 已套用（{}）", aux_lora) },
                     if aux_notes.is_empty() { String::new() }
                     else { format!("；{}", aux_notes.join("；")) }),
-                mmproj: aux_mmproj.clone(), dflash: aux_dflash.clone(),
+                mmproj: aux_mmproj.clone(), dflash: aux_dflash.clone(), lora: aux_lora.clone(),
                 pid: Some(pid),
                 started_at: now_string(),
                 child: Some(child),
@@ -2412,7 +2504,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
                     continue;
                 }
                 return Err(LlamaStartError { message: last_error, used_draft,
-                    used_mmproj, exited_or_timed_out: true });
+                    used_mmproj, used_lora, exited_or_timed_out: true });
             }
             None => {
                 let _ = child.kill();
@@ -2421,7 +2513,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
                     message: format!(
                         "llama-server 啟動逾時（模型載入太久或記憶體不足）。輸出（末段）：{}。【錯誤詳情】{}。",
                         tail_disp, err_context),
-                    used_draft, used_mmproj, exited_or_timed_out: true });
+                    used_draft, used_mmproj, used_lora, exited_or_timed_out: true });
             }
         }
     }
@@ -2498,7 +2590,7 @@ fn start_ollama(
         bundled: false,
         device: String::new(), gpu_index: 0, gpu_layers: 0,
         gpu_name: String::new(), device_note: String::new(),
-        mmproj: String::new(), dflash: String::new(),
+        mmproj: String::new(), dflash: String::new(), lora: String::new(),
         pid: None,
         started_at: now_string(),
         child: None,
@@ -3068,25 +3160,46 @@ mod tests {
         }
         let main = aux_dir.join("m-Q4_K_M.gguf").to_string_lossy().to_string();
         // 未挑選：同資料夾有輔助檔也不帶入
-        let (args, mm, draft, _) = aux_llama_args(&main, None, None, false, false, true);
-        assert!(mm.is_empty() && draft.is_empty() && args.is_empty(),
+        let (args, mm, draft, lora, _) = aux_llama_args(&main, None, None, None, false, false, false, true);
+        assert!(mm.is_empty() && draft.is_empty() && lora.is_empty() && args.is_empty(),
             "未挑選不自動配對: {:?}", args);
         // 挑選適用者才帶入
         let mm_path = aux_dir.join("mmproj-m-Q4_K_M.gguf").to_string_lossy().to_string();
         let draft_path = aux_dir.join("dflash-m-Q4_K_M.gguf").to_string_lossy().to_string();
-        let (args, mm, draft, _) = aux_llama_args(
-            &main, Some(&mm_path), Some(&draft_path), false, false, true);
+        std::fs::write(aux_dir.join("m-LoRA.gguf"), b"lora").unwrap();
+        let lora_path = aux_dir.join("m-LoRA.gguf").to_string_lossy().to_string();
+        let (args, mm, draft, lora, _) = aux_llama_args(
+            &main, Some(&mm_path), Some(&draft_path), Some(&lora_path),
+            false, false, false, true);
         assert_eq!(mm, "mmproj-m-Q4_K_M.gguf");
         assert_eq!(draft, "dflash-m-Q4_K_M.gguf");
+        assert_eq!(lora, "m-LoRA.gguf");
         let joined = args.join(" ");
         assert!(joined.contains("--mmproj") && joined.contains("--model-draft")
             && joined.contains("--spec-type draft-dflash")
-            && joined.contains("--spec-draft-ngl 999"), "{}", joined);
+            && joined.contains("--spec-draft-ngl 999")
+            && joined.contains("--lora"), "{}", joined);
+        // LoRA 未挑選不自動套用；no_lora（載入失敗退回）覆蓋挑選
+        let (args_no_lora, _, _, lora_no, _) = aux_llama_args(
+            &main, None, None, Some(&lora_path), false, false, true, true);
+        assert!(lora_no.is_empty() && !args_no_lora.join(" ").contains("--lora"));
+        assert!(is_lora_name("Muse-Glimmer-1.5-30B-LoRA.gguf")
+            && is_aux_model_name("Muse-Glimmer-1.5-30B-LoRA.gguf"));
+        assert_eq!(aux_family_key("Muse-Glimmer-1.5-30B-LoRA.gguf"),
+            "muse-glimmer-1.5-30b");
+        // 單一輔助檔刪除：只刪 LoRA，不刪主模型/mmproj；拒絕 auxOnly 刪主模型
+        let deleted = delete_model_files(&aux_dir, &aux_dir.join("m-LoRA.gguf"), true).unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert!(!aux_dir.join("m-LoRA.gguf").exists()
+            && aux_dir.join("m-Q4_K_M.gguf").exists()
+            && aux_dir.join("mmproj-m-Q4_K_M.gguf").exists());
+        assert!(delete_model_files(&aux_dir, &aux_dir.join("m-Q4_K_M.gguf"), true).is_err());
+        assert!(aux_dir.join("m-Q4_K_M.gguf").exists());
         // 挑選異家族加速檔：略過並說明，不弄壞啟動
         let bad_path = aux_dir.join("dflash-gemma4-E2B-Q4_K_M.gguf")
             .to_string_lossy().to_string();
-        let (args2, _, draft2, notes2) = aux_llama_args(
-            &main, None, Some(&bad_path), false, false, false);
+        let (args2, _, draft2, _, notes2) = aux_llama_args(
+            &main, None, Some(&bad_path), None, false, false, false, false);
         assert!(draft2.is_empty() && !args2.join(" ").contains("--model-draft"));
         assert!(notes2.join(" ").contains("已略過不適用的加速檔"), "{:?}", notes2);
         // wang 情境：主模型 UD-IQ2_XXS，未挑選不自動配 dflash；
@@ -3099,29 +3212,30 @@ mod tests {
         write_big("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf");
         let wang_main = aux_dir.join("Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf")
             .to_string_lossy().to_string();
-        let (args_w, _, draft_w, _) =
-            aux_llama_args(&wang_main, None, None, false, false, true);
+        let (args_w, _, draft_w, _, _) =
+            aux_llama_args(&wang_main, None, None, None, false, false, false, true);
         assert!(draft_w.is_empty() && args_w.is_empty(),
             "wang 情境未挑選不得自動配加速檔: {:?}", args_w);
         let wang_draft = aux_dir.join("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf")
             .to_string_lossy().to_string();
-        let (_, _, draft_w2, _) = aux_llama_args(
-            &wang_main, None, Some(&wang_draft), false, false, true);
+        let (_, _, draft_w2, _, _) = aux_llama_args(
+            &wang_main, None, Some(&wang_draft), None, false, false, false, true);
         assert_eq!(draft_w2, "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf");
         // no_dflash（載入失敗退回）覆蓋挑選
-        let (args_w3, _, draft_w3, _) = aux_llama_args(
-            &wang_main, None, Some(&wang_draft), false, true, true);
+        let (args_w3, _, draft_w3, _, _) = aux_llama_args(
+            &wang_main, None, Some(&wang_draft), None, false, true, false, true);
         assert!(draft_w3.is_empty() && args_w3.is_empty());
         assert!(is_aux_model_name("mtp-m-Q4_K_M.gguf"));
         assert!(!is_aux_model_name("m-MTP-Q4_K_M.gguf") && has_builtin_mtp("m-MTP-Q4_K_M.gguf"));
         let builtin = aux_dir.join("m-MTP-Q4_K_M.gguf");
         std::fs::write(&builtin, b"x").unwrap();
         // 內建 MTP 也要使用者挑選才啟用
-        let (args3, _, draft3, _) = aux_llama_args(
-            builtin.to_str().unwrap(), None, None, false, false, false);
+        let (args3, _, draft3, _, _) = aux_llama_args(
+            builtin.to_str().unwrap(), None, None, None, false, false, false, false);
         assert!(draft3.is_empty() && args3.is_empty(), "內建 MTP 未挑選不啟用");
-        let (args4, _, draft4, _) = aux_llama_args(
-            builtin.to_str().unwrap(), None, Some("__builtin__"), false, false, false);
+        let (args4, _, draft4, _, _) = aux_llama_args(
+            builtin.to_str().unwrap(), None, Some("__builtin__"), None,
+            false, false, false, false);
         assert_eq!(draft4, "內建 MTP");
         assert!(args4.join(" ").contains("--spec-type draft-mtp"));
         let _ = std::fs::remove_dir_all(&aux_dir);
@@ -3280,28 +3394,30 @@ HTTPServer(('127.0.0.1', port), H).serve_forever()
     /// #138 退回判斷：只看參數帶了什麼＋結束/逾時，不看輸出文字。
     #[test]
     fn aux_fallback_no_output_cases() {
-        let mk = |used_draft, used_mmproj, exited_or_timed_out| LlamaStartError {
+        let mk = |used_draft, used_mmproj, used_lora, exited_or_timed_out| LlamaStartError {
             // 無輸出錯誤訊息：不含 dflash/mmproj/load 等任何英文關鍵字
             message: "llama-server 已結束。llama-server 沒有輸出任何訊息（stderr 為空）"
                 .to_string(),
-            used_draft, used_mmproj, exited_or_timed_out,
+            used_draft, used_mmproj, used_lora, exited_or_timed_out,
         };
         // 加速檔無輸出結束 / 視覺檔無輸出逾時（同一 exited_or_timed_out 標記）
-        assert_eq!(aux_fallback_for(&mk(true, false, true), false, false),
+        assert_eq!(aux_fallback_for(&mk(true, false, false, true), false, false, false),
             Some(AuxFallback::Draft));
-        assert_eq!(aux_fallback_for(&mk(false, true, true), false, false),
+        assert_eq!(aux_fallback_for(&mk(false, true, false, true), false, false, false),
             Some(AuxFallback::Mmproj));
         // 兩者都帶：先退加速，下一輪（no_dflash）再退視覺
-        assert_eq!(aux_fallback_for(&mk(true, true, true), false, false),
+        assert_eq!(aux_fallback_for(&mk(true, true, true, true), false, false, false),
             Some(AuxFallback::Draft));
-        assert_eq!(aux_fallback_for(&mk(false, true, true), true, false),
+        assert_eq!(aux_fallback_for(&mk(false, true, true, true), true, false, false),
+            Some(AuxFallback::Lora));
+        assert_eq!(aux_fallback_for(&mk(false, true, false, true), true, false, true),
             Some(AuxFallback::Mmproj));
         // 已退回過不重複；沒帶輔助檔不退回
-        assert_eq!(aux_fallback_for(&mk(true, false, true), true, false), None);
-        assert_eq!(aux_fallback_for(&mk(false, true, true), false, true), None);
-        assert_eq!(aux_fallback_for(&mk(false, false, true), false, false), None);
+        assert_eq!(aux_fallback_for(&mk(true, false, false, true), true, false, false), None);
+        assert_eq!(aux_fallback_for(&mk(false, true, false, true), false, true, false), None);
+        assert_eq!(aux_fallback_for(&mk(false, false, false, true), false, false, false), None);
         // spawn 失敗/缺檔等非結束/逾時：不退回（拿掉輔助檔也沒用）
-        assert_eq!(aux_fallback_for(&mk(true, true, false), false, false), None);
+        assert_eq!(aux_fallback_for(&mk(true, true, true, false), false, false, false), None);
     }
 
     #[test]

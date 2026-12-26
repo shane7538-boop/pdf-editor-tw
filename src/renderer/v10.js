@@ -299,7 +299,7 @@ async function refreshLlamaBox() {
   if (!sel || !window.api.modelList) return;
   try {
     const list = await window.api.modelList({ dir: (B.store.prefs || {}).modelDir || '' });
-    llamaModels = (list.models || list || []).filter(m => !m.partial && !/(mmproj|dflash|^mtp[-_])/i.test(m.name));
+    llamaModels = (list.models || list || []).filter(m => !m.partial && !/(^|[/_-])(mmproj|dflash\d*|lora|adapter|imatrix|tokenizer|vocab)([/_.-]|$)/i.test(m.name) && !/^mtp[-_]/i.test(m.name));
     sel.innerHTML = llamaModels.length
       ? llamaModels.map((m, i) => '<option value="' + i + '">' + esc(m.name) + '</option>').join('')
       : '<option value="">（尚無已下載模型）</option>';
@@ -378,10 +378,15 @@ $('#ai-llama-start').addEventListener('click', async () => {
   if (st) st.textContent = '啟動 llama.cpp 載入 ' + m.name + ' 中（大模型可能需數十秒）…';
   setAiCurrentModel(m.name, 'starting');
   try {
+    let auxChoice = {};
+    try { auxChoice = JSON.parse(localStorage.getItem('auxChoice:' + m.path) || '{}'); } catch (e) {}
     const r = await window.api.modelStart({ kind: 'llama', modelPath: m.path,
       dir: (B.store.prefs || {}).modelDir || '',
       serverPath: (B.store.prefs || {}).llamaServerPath || '',
-      port: (B.store.prefs || {}).llamaPort || 8080 });
+      port: (B.store.prefs || {}).llamaPort || 8080,
+      mmprojPath: auxChoice.mmprojPath || '',
+      draftPath: auxChoice.draftPath || '',
+      loraPath: auxChoice.loraPath || '' });
     B.store.prefs = B.store.prefs || {};
     Object.assign(B.store.prefs, r.llmPrefs || { llmEngine: 'llama',
       llmLlamaUrl: 'http://localhost:' + (r.port || 8080) + '/v1', llmLlamaModel: m.name });

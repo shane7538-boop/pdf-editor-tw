@@ -792,26 +792,11 @@ pub fn model_delete(app: tauri::AppHandle, opts: Value) -> Result<Value, String>
     let dir = model_dir_of(&app, &opts)?;
     let path = opts.get("path").and_then(|v| v.as_str())
         .ok_or("缺少模型路徑")?;
-    let target = PathBuf::from(path);
-    let canon_dir = dir.canonicalize().map_err(|e| e.to_string())?;
-    let canon = target.canonicalize().map_err(|e| format!("模型檔案不存在：{}", e))?;
-    if !canon.starts_with(&canon_dir) { return Err("拒絕刪除模型資料夾外的檔案".into()); }
+    let aux_only = opts.get("auxOnly").and_then(|v| v.as_bool()).unwrap_or(false);
     let _ = models::stop_inference();
-    let mut deleted = Vec::new();
-    let parent = canon.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-    // 主模型 + 同資料夾 mmproj + .part + sidecar
-    if let Ok(rd) = std::fs::read_dir(&parent) {
-        for e in rd.flatten() {
-            let p = e.path(); let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-            if p == canon || (n.contains("mmproj") || n.contains("dflash") || n.starts_with("mtp-") || n.starts_with("mtp_")) || n.ends_with(".part") || n == ".model.json" {
-                if std::fs::remove_file(&p).is_ok() { deleted.push(p.to_string_lossy().into_owned()); }
-            }
-        }
-    }
-    if deleted.is_empty() { return Err("刪除失敗（檔案可能被占用）".into()); }
+    let deleted = models::delete_model_files(&dir, &PathBuf::from(path), aux_only)?;
     Ok(json!({ "deleted": deleted }))
 }
-
 #[tauri::command]
 pub async fn model_status(app: tauri::AppHandle, mut opts: Value) -> Result<Value, String> {
     let dir = model_dir_of(&app, &opts)?;

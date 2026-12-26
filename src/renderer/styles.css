@@ -1335,6 +1335,8 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
   border-color:var(--accent);font-weight:700}
 .mm-tab-pane[hidden]{display:none}
 .mm-aux-select{display:flex;flex-direction:column;gap:6px;margin-top:8px;align-items:flex-start}
-.mm-aux-select select{max-width:100%}
+.mm-aux-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}
+.mm-aux-row label{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.mm-aux-select select{max-width:min(620px,calc(100vw - 180px));min-width:0}
 .mm-file-aux{opacity:1;cursor:pointer}
 .mm-file-aux input{cursor:pointer}

@@ -31,9 +31,16 @@ const FILES = [
   { name: 'mtp-Muse-Glimmer-1.5-30B-Q4_K_M.gguf', size: 900000000 },
   { name: 'Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf', size: 10000000000 },
   { name: 'Muse-Glimmer-1.5-30B-Q4_K_M.gguf', size: 17000000000 },
-  { name: 'Muse-Glimmer-1.5-30B-MTP-Q8_0.gguf', size: 30000000000 }];
+  { name: 'Muse-Glimmer-1.5-30B-MTP-Q8_0.gguf', size: 30000000000 },
+  { name: 'Muse-Glimmer-1.5-30B-LoRA.gguf', size: 8200000 }];
 let models = [];
 const downloads = [];
+const deleteCalls = [];
+ipcMain.handle('model-delete', async (_e, o) => {
+  deleteCalls.push(o);
+  models = models.filter(m => m.path !== o.path);
+  return { deleted: [o.path] };
+});
 ipcMain.handle('model-list', async () => ({ dir: 'C:\\models', models, recommended: [] }));
 ipcMain.handle('model-status', async () => ({ dir: 'C:\\models', llamaServer: { found: true }, ollama: { ok: false } }));
 ipcMain.handle('model-search', async () => [{ id: 'unsloth/Muse-Glimmer-1.5-30B-GGUF',
@@ -84,12 +91,15 @@ app.whenReady().then(async () => {
       order:opts.map(o=>o.querySelector('b').textContent),
       disabled:opts.map(o=>o.querySelector('input').disabled),
       checkedName:checked?checked.closest('.mm-file-opt').querySelector('b').textContent:''}})()`);
-  ok(st.text.includes('主模型（可獨立下載啟動）') && st.text.includes('輔助檔案（不能單獨使用'),
+  ok(st.text.includes('主模型（可獨立下載啟動）') && st.text.includes('輔助檔案（自行勾選要下載的'),
     '主輔分組標題');
   ok(st.order[0].includes('UD-IQ2') && st.order[2].includes('MTP-Q8')
     && st.order[3].startsWith('mmproj'), '主模型排在輔助檔前 ' + st.order.join(','));
-  ok(st.disabled.slice(0,3).every(d=>!d) && st.disabled.slice(3).every(d=>d),
-    '輔助檔 radio 全部停用');
+  ok(st.disabled.every(d=>!d),
+    '主模型 radio 與輔助檔 checkbox 都可自行勾選');
+  ok(st.text.includes('Muse-Glimmer-1.5-30B-LoRA.gguf') &&
+     st.text.includes('不會自動套用') && !st.text.includes('LoRA.gguf（8.2 MB，太小'),
+    'LoRA 可勾選且不誤標太小/不自動套用');
   ok(st.checkedName === 'Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
     '預設選推薦主模型 Q4_K_M（非第一個輔助檔）' + st.checkedName);
   ok(st.text.includes('量化怎麼選') && st.text.includes('不代表主模型品質'),
@@ -99,11 +109,13 @@ app.whenReady().then(async () => {
   await js(`document.getElementById('mm-file-download').click();0`);
   await sleep(800);
   const modal = await js(`document.getElementById('modal-body').innerText`);
-  ok(modal.includes('自行挑選要下載的視覺/加速輔助檔') && modal.includes('mmproj-Muse')
-    && modal.includes('dflash-Muse') && modal.includes('mtp-Muse'),
-    '下載確認列出可挑選輔助檔（不自動配對）');
+  ok(modal.includes('自行挑選要下載的輔助檔') && modal.includes('mmproj-Muse')
+    && modal.includes('dflash-Muse') && modal.includes('mtp-Muse')
+    && modal.includes('LoRA') && modal.includes('不會自動套用'),
+    '下載確認列出可挑選輔助檔含 LoRA（不自動配對/套用）');
   await js(`document.querySelectorAll('[data-aux-dl]').forEach(cb=>{
-    if (cb.closest('label').textContent.includes('Q4_K_M')) {
+    const t=cb.closest('label').textContent;
+    if (t.includes('Q4_K_M') || t.includes('LoRA.gguf')) {
       cb.checked=true; cb.dispatchEvent(new Event('change',{bubbles:true})); }});0`);
   await js(`document.getElementById('modal-ok').click();0`);
   await sleep(2500);
@@ -111,12 +123,40 @@ app.whenReady().then(async () => {
     'Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
     'mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
     'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
-    'mtp-Muse-Glimmer-1.5-30B-Q4_K_M.gguf']),
-    '主模型+勾選的 mmproj+dflash+mtp 下載 ' + downloads.join(','));
+    'mtp-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
+    'Muse-Glimmer-1.5-30B-LoRA.gguf']),
+    '主模型+勾選的 mmproj+dflash+mtp+LoRA 下載 ' + downloads.join(','));
   const local = await js(`document.getElementById('mm-local').innerText`);
   ok(local.includes('視覺 mmproj 可用') && local.includes('DFlash 加速可用')
-    && local.includes('MTP 加速可用') && local.includes('自行挑選'),
-    '已下載清單標明輔助檔可用、自行挑選');
+    && local.includes('MTP 加速可用') && local.includes('LoRA 可用')
+    && local.includes('自行挑選') && local.includes('不會自動套用'),
+    '已下載清單標明輔助檔可用、LoRA 自行挑選不自動套用');
+  const auxUi = await js(`(()=>{const box=document.getElementById('mm-local');
+    const btns=[...box.querySelectorAll('[data-delete-aux]')];
+    return {kinds:btns.map(b=>b.dataset.auxKind),
+      disabled:btns.map(b=>b.disabled),
+      hasLoraSelect:!!box.querySelector('[data-aux-lora]'),
+      loraOptions:[...box.querySelectorAll('[data-aux-lora] option')].map(o=>o.textContent)};})()`);
+  ok(auxUi.hasLoraSelect && auxUi.loraOptions.some(t=>t.includes('LoRA.gguf')) &&
+     JSON.stringify(auxUi.kinds)===JSON.stringify(['vision','accel','lora']) &&
+     auxUi.disabled.every(Boolean),
+    '視覺/加速/LoRA 選單後都有刪除鈕，未選時停用 ' + JSON.stringify(auxUi));
+  await js(`(()=>{const sel=document.querySelector('[data-aux-lora]');
+    sel.selectedIndex=[...sel.options].findIndex(o=>o.textContent.includes('LoRA.gguf'));
+    sel.dispatchEvent(new Event('change',{bubbles:true}));})();0`);
+  const loraDeleteEnabled = await js(
+    `!document.querySelector('[data-delete-aux][data-aux-kind="lora"]').disabled`);
+  ok(loraDeleteEnabled, '選了 LoRA 後刪除鈕啟用');
+  await js(`window.confirm=()=>true;
+    document.querySelector('[data-delete-aux][data-aux-kind="lora"]').click();0`);
+  await sleep(800);
+  ok(deleteCalls.length===1 && deleteCalls[0].auxOnly===true &&
+     deleteCalls[0].path.endsWith('Muse-Glimmer-1.5-30B-LoRA.gguf'),
+    'LoRA 刪除只送單檔 auxOnly ' + JSON.stringify(deleteCalls));
+  const afterDelete = await js(`(()=>{const sel=document.querySelector('[data-aux-lora]');
+    return {value:sel.value, options:[...sel.options].map(o=>o.textContent)};})()`);
+  ok(afterDelete.value==='' && !afterDelete.options.some(t=>t.includes('LoRA.gguf')),
+    '刪除後 LoRA 選項消失且選擇清除');
   ok(!local.includes('dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf\n'),
     '輔助檔不當主模型列出');
   ok(errors.length === 0, 'console error 0' + (errors[0] ? ' ' + errors[0] : ''));

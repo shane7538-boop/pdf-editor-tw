@@ -122,6 +122,24 @@ const baseOpts = {
     fs.unlinkSync(path.join(modelDir, 'mmproj-f16.gguf'));
   }
 
+  /* 2a) LoRA 載入失敗 -> 不用 LoRA 退回（未選不套用、選了才帶入） */
+  {
+    const loraPath = path.join(modelDir, '模型-LoRA.gguf');
+    fs.writeFileSync(loraPath, 'lora-dummy');
+    const { mgr, calls } = makeManager([
+      { stderr: 'error loading lora adapter: incompatible', exit: 1 },
+      { healthy: true }
+    ]);
+    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu',
+      loraPath }));
+    ok(calls[0].args.includes('--lora') && !calls[1].args.includes('--lora'),
+      'LoRA 失敗後拿掉 --lora 重試');
+    ok(/不用 LoRA/.test(r.deviceNote) && !r.lora,
+      '結果標示不用 LoRA 退回：' + r.deviceNote);
+    await mgr.stop();
+    fs.unlinkSync(loraPath);
+  }
+
   /* 2b) dflash 載入失敗 -> 不用加速退回（主模型正常啟動）。
      wang 情境：主模型 UD-IQ2_XXS、使用者挑同家族 Q4_K_M 加速檔，
      載入失敗（錯誤訊息未必含 dflash 字樣）自動停用加速重啟。 */
