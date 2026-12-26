@@ -756,9 +756,23 @@ function parseGpuList(text) {
   }
   return out;
 }
+/* 電腦資訊只偵測一次存下來（記憶體+家目錄檔案），不要重複偵測彈視窗 */
+let _hwCache = null;
+function hwCacheFile() { return path.join(os.homedir(), '.pdf-editor-tw-hardware.json'); }
+function loadHwCache() {
+  if (_hwCache) return _hwCache;
+  try { _hwCache = JSON.parse(fs.readFileSync(hwCacheFile(), 'utf8')); } catch (e) { _hwCache = {}; }
+  return _hwCache;
+}
+function saveHwCache(patch) {
+  _hwCache = Object.assign(loadHwCache(), patch);
+  try { fs.writeFileSync(hwCacheFile(), JSON.stringify(_hwCache)); } catch (e) {}
+  return _hwCache;
+}
 function detectGpus(opts) {
   opts = opts || {};
   if (opts.gpus) return Promise.resolve(opts.gpus);
+  if (!opts.execFileImpl && loadHwCache().gpus) return Promise.resolve(loadHwCache().gpus);
   const platform = opts.platform || process.platform;
   const run = opts.execFileImpl || execFile;
   if (platform !== 'win32') return Promise.resolve([]);
@@ -767,7 +781,7 @@ function detectGpus(opts) {
     try {
       run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
         { timeout: 8000, windowsHide: true }, (err, stdout) => {
-          resolve(err ? [] : parseGpuList(stdout));
+          const g = err ? [] : parseGpuList(stdout); if (!opts.execFileImpl) saveHwCache({ gpus: g }); resolve(g);
         });
     } catch (e) { resolve([]); }
   });
@@ -1267,6 +1281,7 @@ function describeLlamaExit(exited, logTail, context) {
 
 /* 電腦規格（推薦模型依 RAM/GPU 顯存/CPU/磁碟判定用） */
 function systemSpecs(dir) {
+  if (loadHwCache().system) return loadHwCache().system;
   let diskFree = null, diskTotal = null;
   try {
     const st = fs.statfsSync(dir && fs.existsSync(dir) ? dir : os.homedir());
@@ -1274,11 +1289,13 @@ function systemSpecs(dir) {
     diskTotal = st.blocks * st.bsize;
   } catch (e) { /* 磁碟查詢失敗標未知，不擋推薦 */ }
   const cpus = os.cpus() || [];
-  return {
+  const spec = {
     ramTotalBytes: os.totalmem(), ramFreeBytes: os.freemem(),
     cpuModel: cpus.length ? cpus[0].model.trim() : '',
     cpuCores: cpus.length, diskFreeBytes: diskFree, diskTotalBytes: diskTotal
   };
+  saveHwCache({ system: spec });
+  return spec;
 }
 
 /* 推論狀態機（單例供主程序用；測試以 factory 建獨立實例）。
