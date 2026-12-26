@@ -47,4 +47,14 @@ ok(src.includes("row('LoRA 模型', 'lora', 'lora'") &&
   'LoRA 列比照視覺/加速：LoRA 模型標籤、★建議說明、無 LoRA 仍顯示');
 ok((src.match(/data-delete-aux/g)||[]).length>=2 && src.includes("data-aux-kind") && src.includes('auxOnly: true'),'視覺/加速/LoRA 選單後刪除單一檔案');
 ok(src.includes('只刪除這個檔案，不刪主模型和其他輔助檔'),'刪除確認明說只刪單檔');
+/* 補下載輔助檔新排版：分組卡片、★建議標籤、底部已勾選總計、不預勾 */
+const dlHtml=T.auxDownloadHtml([
+ {type:'mmproj',label:'視覺 mmproj',file:{name:'mmproj-Muse-Glimmer-1.5-30B-BF16.gguf',size:3.6e9},recommended:true,hasMtp:false,have:{}},
+ {type:'dflash',label:'DFlash 草稿模型',file:{name:'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',size:1.8e9},recommended:true,hasMtp:false,have:null},
+],{name:'Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf'});
+ok(dlHtml.includes('視覺模型')&&dlHtml.includes('加速模型')&&dlHtml.includes('LoRA 模型'),'補下載依視覺/加速/LoRA分組');
+ok((dlHtml.match(/aux-dl-card/g)||[]).length>=2&&dlHtml.includes('aux-dl-badge')&&dlHtml.includes('★ 建議下載'),'每項卡片列＋建議標籤');
+ok(dlHtml.includes('目前無可用項目')&&dlHtml.includes('沒有可下載的 LoRA'),'無LoRA整組仍顯示說明');
+ok(dlHtml.includes('data-aux-dl-summary')&&dlHtml.includes('已勾選 0 個'),'底部已勾選數量與總大小');
+ok(!/data-aux-sup[^>]*checked/.test(dlHtml),'補下載不預勾自行挑選');
 console.log('aux-recommend',n,'passed');
