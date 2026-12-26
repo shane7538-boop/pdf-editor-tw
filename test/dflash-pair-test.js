@@ -1,0 +1,15 @@
+const assert=require('assert'),fs=require('fs'),os=require('os'),path=require('path');
+const MM=require('../src/model-manager');let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log('ok',m)};
+const files=[{name:'dflash-gemma4-E2B-Q4_K_M.gguf',size:2e9},{name:'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',size:1.8e9},{name:'dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf',size:3e6}];
+ok(MM.findDflashPair(files,'Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf').name.includes('Muse'),'同家族配對');
+ok(!MM.findDflashPair(files,'qwen3-8B-Q4_K_M.gguf'),'異家族不配');
+ok(MM.classifyAux(files,'Muse-Glimmer-1.5-30B.gguf').inapplicable.length===2,'不適用分類2');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aux-'));
+const main=path.join(dir,'Muse-Glimmer-1.5-30B-Q4_K_M.gguf');fs.writeFileSync(main,'x');
+fs.writeFileSync(path.join(dir,'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf'),Buffer.alloc(60*1024*1024));
+fs.writeFileSync(path.join(dir,'dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf'),'tiny');
+fs.writeFileSync(path.join(dir,'dflash-gemma4-E2B-Q4_K_M.gguf'),Buffer.alloc(60*1024*1024));
+const r=MM.pruneInapplicableAux(main);
+ok(r.removed.length===2&&r.kept.length===1,'刪除不適用保留適用 '+JSON.stringify(r));
+ok(MM.siblingDflash(main).includes('Q4_K_M'),'sibling挑適用');
+console.log('dflash-pair',n,'passed');
