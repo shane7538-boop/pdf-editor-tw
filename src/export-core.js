@@ -5,7 +5,8 @@
   'use strict';
   var Engine = global.Engine ||
     (typeof require !== 'undefined' ? require('./engine.js') : null);
-  var ContentRewrite = Engine ? { rewriteContent: Engine.rewriteContent } : null;
+  var ContentRewrite = Engine ? { rewriteContent: Engine.rewriteContent,
+    parseOps: Engine.parseContentOps } : null;
   var BarcodeCore = Engine ? { encode: Engine.encodeBarcode } : null;
   var V8Core = global.V8Core ||
     (typeof require !== 'undefined' ? require('./v8-core.js') : null);
@@ -93,7 +94,11 @@
       if (maxWidth && rich.align === 'center') lx = x + Math.max(0, (maxWidth - font.widthOfTextAtSize(line, size)) / 2);
       if (maxWidth && rich.align === 'right') lx = x + Math.max(0, maxWidth - font.widthOfTextAtSize(line, size));
       var o = { x: lx, y: yTop - size - i * lh, size: size, font: font, color: hexToRgb(PDFLib, colorHex), opacity: rich.opacity == null ? 1 : rich.opacity };
-      if (rich.italic) o.xSkew = PDFLib.degrees ? PDFLib.degrees(12) : 12;
+      /* #151：斜體以 12° 剪切矩陣模擬，套在中文上字形明顯歪斜
+         （畫面 canvas 對中文不合成斜體、存檔重開才歪）。中文不剪切，
+         保持字形正常；拉丁文字維持斜體剪切。 */
+      if (rich.italic && !/[\u3400-\u9fff\uf900-\ufaff]/.test(line))
+        o.xSkew = PDFLib.degrees ? PDFLib.degrees(12) : 12;
       if (rich.bold) { o.borderWidth = Math.max(0.4, size * 0.045); o.borderColor = o.color; o.borderOpacity = o.opacity; }
       page.drawText(line, o);
       if (rich.underline) {
@@ -1183,8 +1188,132 @@
      watermark, headerFooter, flattenForms, bookmarks, attachments:[{name,bytes}],
      sanitize, optimize, encrypt:{userPassword,ownerPassword,permissions},
      pages[i]: crop, imageDataUrl, ocrWords, background, transition */
+  /* #151 表單 XObject 內文字殘留偵測：頁首/頁尾等文字常藏在 Form
+     XObject 裡，頁面內容串流改寫刪不到（且 form 多頁共享、不能直接
+     改寫，否則其他頁跟著消失）。偵測到墨跡與譯文框重疊就記為殘留，
+     呼叫端保留遮蓋，存檔重開（與其他閱讀器）只見譯文。 */
+  function streamLatin1(out, stream, PDFLib) {
+    if (!stream || !PDFLib.decodePDFRawStream) return null;
+    var decoded;
+    try { decoded = PDFLib.decodePDFRawStream(stream).decode(); }
+    catch (e) { return null; }
+    var text = '';
+    for (var i = 0; i < decoded.length; i += 8192)
+      text += String.fromCharCode.apply(null, decoded.subarray(i, i + 8192));
+    return text;
+  }
+  function matMul(m, n) { // m ∘ n（先 n 後 m），PDF 矩陣 [a b c d e f]
+    return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+      m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+      m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  }
+  function transformRect(rect, m) {
+    var pts = [[rect.x, rect.y], [rect.x + rect.w, rect.y],
+      [rect.x, rect.y + rect.h], [rect.x + rect.w, rect.y + rect.h]]
+      .map(function (p) {
+        return [m[0] * p[0] + m[2] * p[1] + m[4],
+                m[1] * p[0] + m[3] * p[1] + m[5]];
+      });
+    var xs = pts.map(function (p) { return p[0]; });
+    var ys = pts.map(function (p) { return p[1]; });
+    return { x: Math.min.apply(null, xs), y: Math.min.apply(null, ys),
+      w: Math.max.apply(null, xs) - Math.min.apply(null, xs),
+      h: Math.max.apply(null, ys) - Math.min.apply(null, ys) };
+  }
+  /* xobjectDicts：由內而外的 XObject 字典鏈（form 自身 Resources
+     優先，查不到退回外層 form／頁面 Resources——巢狀 form 常不帶
+     Resources，名稱要靠頁面字典解析，審查 B2）。
+     Fail-closed（審查 B2）：查不到物件、Subtype 無法確認為
+     Image/Form、解碼失敗、巢狀過深或循環引用時，一律記殘留，
+     呼叫端保留遮蓋並警告；只有確認是 Image 或已完整解析 form
+     且墨跡不重疊時才不記。寧可多畫遮蓋，不可誤判全刪成功。 */
+  function markFormTextRemaining(out, placements, xobjectDicts, eraseRects,
+      eraseRectAnn, remainingPerAnn, PDFLib, depth, seen) {
+    if (!placements || !placements.length) return;
+    var markAll = function () {
+      var done = {};
+      eraseRectAnn.forEach(function (ai) {
+        if (!done[ai]) { done[ai] = true; remainingPerAnn[ai]++; }
+      });
+    };
+    if (depth > 5) { markAll(); return; }
+    placements.forEach(function (pl) {
+      try {
+      var ref = null;
+      (xobjectDicts || []).forEach(function (dict) {
+        if (ref || !dict || !dict.get) return;
+        try { ref = dict.get(PDFLib.PDFName.of(pl.name)); } catch (e) { /* */ }
+      });
+      if (!ref) { markAll(); return; }
+      var stream = out.context.lookup(ref);
+      if (!stream || !stream.dict) { markAll(); return; }
+      /* Subtype 可能是間接物件，須 lookup 後再判（審查 B2） */
+      var subtypeObj = stream.dict.get(PDFLib.PDFName.of('Subtype'));
+      var subtype = subtypeObj ? out.context.lookup(subtypeObj) : null;
+      var subtypeStr = subtype ? subtype.toString() : '';
+      if (subtypeStr === '/Image') return; // 確認是圖片，無文字
+      if (subtypeStr !== '/Form') { markAll(); return; }
+      var key = String(ref);
+      if (seen[key]) { markAll(); return; } // 循環引用：深層文字查不完
+      var text = streamLatin1(out, stream, PDFLib);
+      if (text == null || !ContentRewrite.parseOps) { markAll(); return; }
+      var matrix = [1, 0, 0, 1, 0, 0];
+      var mObj = stream.dict.get(PDFLib.PDFName.of('Matrix'));
+      if (mObj) {
+        var mArr = out.context.lookup(mObj);
+        if (!mArr || !mArr.asArray || mArr.asArray().length < 6) {
+          markAll(); return; // Matrix 查不到：墨跡位置不可信
+        }
+        var badMatrix = false;
+        matrix = mArr.asArray().slice(0, 6).map(function (n) {
+          var v = out.context.lookup(n);
+          if (!v || !v.asNumber) { badMatrix = true; return 0; }
+          return v.asNumber();
+        });
+        if (badMatrix) { markAll(); return; }
+      }
+      var toPage = matMul(pl.ctm || [1, 0, 0, 1, 0, 0], matrix);
+      var ops = ContentRewrite.parseOps(text);
+      var nested = [];
+      ops.forEach(function (op) {
+        if (op.name === 'Do') {
+          var nameTok = op.operands.filter(function (o) {
+            return o.type === 'name'; })[0];
+          if (nameTok) nested.push({ name: nameTok.value,
+            ctm: matMul(toPage, op.ctm) });
+          return;
+        }
+        if (!op.hasInk || !op.textBbox) return;
+        var bbox = transformRect(op.textBbox, toPage);
+        eraseRects.forEach(function (r, ri) {
+          var iw = Math.min(bbox.x + bbox.w, r.x + r.w) - Math.max(bbox.x, r.x);
+          var ih = Math.min(bbox.y + bbox.h, r.y + r.h) - Math.max(bbox.y, r.y);
+          if (iw > 2 && ih > bbox.h * 0.3)
+            remainingPerAnn[eraseRectAnn[ri]]++;
+        });
+      });
+      if (nested.length) {
+        var nestedXo = null;
+        try {
+          var resObj = stream.dict.get(PDFLib.PDFName.of('Resources'));
+          var res = resObj ? out.context.lookup(resObj) : null;
+          nestedXo = res && res.lookup
+            ? res.lookup(PDFLib.PDFName.of('XObject')) : null;
+        } catch (e) { nestedXo = null; }
+        var seen2 = Object.assign({}, seen); seen2[key] = true;
+        /* 自身 Resources 查不到時退回外層字典鏈（審查 B2） */
+        markFormTextRemaining(out, nested,
+          [nestedXo].concat(xobjectDicts || []), eraseRects,
+          eraseRectAnn, remainingPerAnn, PDFLib, depth + 1, seen2);
+      }
+      } catch (e) { markAll(); }
+    });
+  }
+
   /* v5 真改寫：移除編輯區塊的舊文字運算子、底層替換既有圖片 XObject。
-     回傳 { erasedAnns:Set(ann), replacedAnns:Set(ann) }；失敗時保留遮蓋並警告。 */
+     回傳 { erasedAnns:Set(ann), replacedAnns:Set(ann) }；失敗時保留遮蓋並警告。
+     #151：erasedAnns 只收「有刪到且無殘留」的區塊；刪一半或表單物件
+     內還有字時不算成功，繪製端會畫遮蓋，避免存檔重開中英疊字。 */
   async function trueRewritePage(out, page, pg, PDFLib, onWarning) {
     var result = { erasedAnns: new Set(), replacedAnns: new Set() };
     if (!ContentRewrite || pg.blank || pg.imageDataUrl) return result;
@@ -1195,11 +1324,16 @@
     var imageAnns = anns.filter(function (a) { return a.type === 'imageedit' && a.orig && a.dataUrl; });
     var vectorEdits = pg.vectorEdits || [];
     if (!eraseAnns.length && !imageAnns.length && !vectorEdits.length) return result;
-    var contents = page.node.Contents();
-    if (!contents) return result;
+    /* Contents 可能是 ref、ref 陣列，或直接串流物件（#151：直接
+       物件時 assign(ref) 寫不回去、改寫 silently 失效卻回報已刪）。
+       取原始 entry 區分，寫回時直接物件改註冊新 ref 並更新頁面。 */
+    var contentsRaw = page.node.get(PDFLib.PDFName.of('Contents'));
+    if (!contentsRaw) return result;
+    var contents = out.context.lookup(contentsRaw);
     var refs = [];
-    if (contents.asArray) contents.asArray().forEach(function (r) { refs.push(r); });
-    else refs.push(contents);
+    if (contents && contents.asArray)
+      contents.asArray().forEach(function (r) { refs.push(r); });
+    else refs.push(contentsRaw);
     // 每個編輯區塊同時擦原文處（eraseRect）與目前位置，避免拖移後原文殘留（#53）
     var eraseRects = [], eraseRectAnn = [];
     eraseAnns.forEach(function (a, ai) {
@@ -1210,18 +1344,33 @@
       return { ann: a, orig: a.orig, rect: { x: a.x, y: a.y, w: a.w, h: a.h }, rotation: a.rotation || 0 };
     });
     var erasedPerRect = eraseAnns.map(function () { return 0; });
+    var remainingPerAnn = eraseAnns.map(function () { return 0; });
+    var placements = [];
     var vectorOffset = 0, vectorApplied = 0;
     for (var ri = 0; ri < refs.length; ri++) {
-      var stream = out.context.lookup(refs[ri]);
-      if (!stream || !PDFLib.decodePDFRawStream) continue;
-      var decoded;
-      try { decoded = PDFLib.decodePDFRawStream(stream).decode(); } catch (e) { continue; }
+      var stream = null;
+      try { stream = out.context.lookup(refs[ri]); } catch (e) { stream = null; }
+      var decoded = null;
+      if (stream && PDFLib.decodePDFRawStream) {
+        try { decoded = PDFLib.decodePDFRawStream(stream).decode(); }
+        catch (e) { decoded = null; }
+      }
+      if (!decoded) {
+        /* 內容串流解不開：無法確認舊文字已刪光，記殘留保留
+           遮蓋警告（fail-closed，審查 B2），不可當作沒事。 */
+        eraseAnns.forEach(function (a, ai) { remainingPerAnn[ai]++; });
+        continue;
+      }
       var text = '';
       for (var bi = 0; bi < decoded.length; bi += 8192) {
         text += String.fromCharCode.apply(null, decoded.subarray(bi, bi + 8192));
       }
       var rw = ContentRewrite.rewriteContent(text, { eraseRects: eraseRects, imageAdjusts: adjusts });
       rw.erasedPerRect.forEach(function (n, i) { erasedPerRect[eraseRectAnn[i]] += n; });
+      (rw.remainingPerRect || []).forEach(function (n, i) {
+        remainingPerAnn[eraseRectAnn[i]] += n;
+      });
+      (rw.imagePlacements || []).forEach(function (pl) { placements.push(pl); });
       var newText = rw.content;
       /* v8：原有向量形狀底層改寫（刪除/改色/線寬/移動/改點）。
          索引為整頁跨內容串流的解析順序；逐串流以 offset 對應。 */
@@ -1237,19 +1386,36 @@
         }
         vectorOffset += shapeCount;
       }
-      if (newText !== text) out.context.assign(refs[ri], out.context.flateStream(newText));
+      if (newText !== text) {
+        if (refs[ri] && typeof refs[ri].objectNumber === 'number') {
+          out.context.assign(refs[ri], out.context.flateStream(newText));
+        } else {
+          var newRef = out.context.register(out.context.flateStream(newText));
+          if (contents && contents.asArray && contents.set) contents.set(ri, newRef);
+          else page.node.set(PDFLib.PDFName.of('Contents'), newRef);
+        }
+      }
     }
     if (vectorEdits.length && vectorApplied < vectorEdits.length && onWarning) {
       onWarning('有 ' + (vectorEdits.length - vectorApplied) +
         ' 個向量形狀編輯無法套用到內容串流（可能在表單物件內），已略過。');
     }
     result.vectorApplied = vectorApplied;
+    var xobjects = null;
+    try {
+      var resources = page.node.Resources();
+      xobjects = resources && resources.lookup(PDFLib.PDFName.of('XObject'));
+    } catch (e) { xobjects = null; }
+    if (eraseAnns.length)
+      markFormTextRemaining(out, placements, [xobjects], eraseRects,
+        eraseRectAnn, remainingPerAnn, PDFLib, 0, {});
     eraseAnns.forEach(function (a, i) {
-      if (erasedPerRect[i] > 0) result.erasedAnns.add(a);
-      else if (onWarning) onWarning('有一處編輯區塊的舊文字無法自底層移除（可能是表單物件內文字），已保留遮蓋；機密內容請用遮蔽。');
+      if (erasedPerRect[i] > 0 && remainingPerAnn[i] === 0)
+        result.erasedAnns.add(a);
+      else if (onWarning) onWarning(erasedPerRect[i] > 0
+        ? '有一處編輯區塊的舊文字只移除一部分（其餘可能在表單物件內或與鄰欄同行），已保留遮蓋避免新舊疊字；機密內容請用遮蔽。'
+        : '有一處編輯區塊的舊文字無法自底層移除（可能是表單物件內文字），已保留遮蓋；機密內容請用遮蔽。');
     });
-    var resources = page.node.Resources();
-    var xobjects = resources && resources.lookup(PDFLib.PDFName.of('XObject'));
     for (var ai = 0; ai < adjusts.length; ai++) {
       var adj = adjusts[ai];
       if (!adj._matchedName || !xobjects) continue;

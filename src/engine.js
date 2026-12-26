@@ -98,6 +98,10 @@
   var api = {
     backendName: function () { return backend.name; },
     rewriteContent: function (content, opts) { return backend.rewriteContent(content, opts); },
+    /* #151：表單 XObject 內文字殘留偵測用（只解析不改寫） */
+    parseContentOps: function (content) {
+      return ContentRewrite ? ContentRewrite.parseOps(content) : [];
+    },
     encodeBarcode: function (format, text) { return backend.encodeBarcode(format, text); },
     /* v6：線性條碼優先 Rust sidecar（經 preload IPC），失敗 fallback JS。
        QR 維持 JS。回傳 enc 並標記 backend 供顯示/驗證。 */
