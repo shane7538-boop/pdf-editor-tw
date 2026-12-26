@@ -285,6 +285,64 @@
         label + '）'
       : '範圍內沒有需要翻譯的段落（可能已是' + label + '）';
   }
+  /* 圖示字元清理：PDF 圖示字型擷取常變 □/�/私用區字元，送翻與
+     畫回譯文都會變亂碼壓住原彩色圖示；原文與譯文都先清掉。 */
+  function cleanTranslateText(text) {
+    return String(text || '')
+      .replace(/[\u25a1\u25a0\ufffd\ufeff]/g, ' ')
+      .replace(/[\ue000-\uf8ff]/g, ' ')
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/ *\n */g, '\n').trim();
+  }
+  function scriptCounts(t) {
+    var counts = {}, total = 0;
+    Object.keys(SCRIPT_RES).forEach(function (k) {
+      counts[k] = (String(t || '').match(SCRIPT_RES[k]) || []).length;
+      total += counts[k];
+    });
+    counts.total = total;
+    return counts;
+  }
+  /* 譯文品質檢查（wang 截圖：整份譯俄文顯示已取代 401 段，後半
+     仍是中文）：小模型把原文照抄回來不能算成功。目標非中文時
+     譯文殘留明顯中文、或幾乎照抄原文、或完全沒有目標文字系統，
+     都判漏譯，交由呼叫端嚴格重送；仍失敗就未勾選標記，不假裝。 */
+  function validateTranslation(orig, translated, targetLang) {
+    var src = cleanTranslateText(orig);
+    var out = cleanTranslateText(translated);
+    if (!out) return { ok: false, reason: '譯文空白', text: out };
+    var target = normalizeTranslateTarget(targetLang);
+    var oc = scriptCounts(src), tc = scriptCounts(out);
+    var norm = function (t) {
+      return t.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+    };
+    var ns = norm(src), no = norm(out);
+    if (ns.length >= 4 && no === ns)
+      return { ok: false, reason: '譯文幾乎照抄原文', text: out };
+    if (target !== 'zh-tw' && target !== 'zh-cn' && target !== 'ja') {
+      if (tc.han >= 2 || (tc.han >= 1 && tc.total > 0 && tc.han / tc.total > 0.05))
+        return { ok: false, reason: '譯文仍殘留中文', text: out };
+    }
+    if (target === 'ja' && oc.han >= 2 && tc.kana === 0 && tc.han >= 2)
+      return { ok: false, reason: '譯文仍殘留中文（無假名）', text: out };
+    var script = TARGET_SCRIPT[target];
+    if (oc.total >= 2 && tc.total >= 2) {
+      if (target === 'ja') {
+        if ((tc.kana + tc.han) / tc.total < 0.3)
+          return { ok: false, reason: '譯文不是日文', text: out };
+      } else if (script === 'latin') {
+        if (tc.latin / tc.total < 0.5)
+          return { ok: false, reason: '譯文不是目標語言', text: out };
+        var detected = detectLatinLang(out);
+        if (detected && detected !== target && oc.latin / Math.max(1, oc.total) > 0.5)
+          return { ok: false, reason: '譯文仍是原文語言', text: out };
+      } else if (tc[script] / tc.total < 0.3) {
+        return { ok: false, reason: '譯文不是目標語言', text: out };
+      }
+    }
+    return { ok: true, reason: '', text: out };
+  }
   /* 依字數/段數切批送模型，避免整份文件一次塞爆上下文 */
   function chunkSegments(segments, maxChars, maxCount) {
     maxChars = maxChars || 3000; maxCount = maxCount || 20;
@@ -299,7 +357,7 @@
     if (cur.length) chunks.push(cur);
     return chunks;
   }
-  function buildTranslateMessages(segments, targetLang) {
+  function buildTranslateMessages(segments, targetLang, opts) {
     var lang = targetLang || '繁體中文（台灣用語）';
     var firstId = segments.length ? segments[0].id : 'p1b0';
     /* #152：台灣用語/中英對照只適用繁中目標；選俄文等其他語言時
@@ -315,12 +373,17 @@
       '只輸出一個 JSON 物件，格式範例：{"translations":[{"id":"' + firstId +
       '","text":"譯文"}]}。' +
       '每段都要回一筆，id 必須照抄原文前的方括號內容（例如 ' + firstId +
-      '），不可改編號、不可新增段落、不要加說明、不要寫程式碼。';
+      '），不可改編號、不可新增段落、不要加說明、不要寫程式碼。' +
+      (opts && opts.strict
+        ? '上一輪有段落漏譯或殘留原文語言：這次每段都必須完整翻成' + lang +
+          '，地名、站名、公司名也要音譯或意譯成' + lang +
+          '，絕對不可照抄原文、不可留下中文漢字（目標為中文時不可留下整段外文）。'
+        : '');
     var user = '共 ' + segments.length + ' 段，id 依序為：' +
       segments.map(function (seg) { return seg.id; }).join('、') + '\n\n' +
       segments.map(function (seg) {
         return '[' + seg.id + ']\n' +
-          String(seg.text || '').replace(/\s*\n\s*/g, ' ');
+          cleanTranslateText(seg.text).replace(/\s*\n\s*/g, ' ');
       }).join('\n\n');
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
   }
@@ -351,8 +414,12 @@
       if (t[keys[i]] != null && String(t[keys[i]]).trim()) return t[keys[i]];
     return '';
   }
-  function parseTranslations(text, expectedIds) {
-    var expected = (expectedIds || []).slice();
+  function parseTranslations(text, expectedIds, targetLang) {
+    var segById = {};
+    var expected = (expectedIds || []).map(function (x) {
+      if (x && typeof x === 'object') { segById[x.id] = x; return x.id; }
+      return x;
+    });
     var byNorm = {};
     expected.forEach(function (id, i) {
       byNorm[normSegId(id)] = id;
@@ -397,33 +464,54 @@
         items = [{ id: expected[0], text: raw }];
       else items = [];
     }
-    var out = {}, repaired = 0, orphans = [];
+    var out = {}, repaired = 0, orphans = [], rejected = {};
     items.forEach(function (t) {
-      var txt = segTextOf(t).trim();
+      var txt = cleanTranslateText(segTextOf(t));
       if (!txt || txt.length > 8000) return; // 空/過長：算漏段，不整批失敗
       var id = byNorm[normSegId(segIdOf(t))];
-      if (id && !out[id]) { out[id] = txt; return; }
+      if (id && !out[id]) {
+        var seg = segById[id];
+        if (seg && targetLang) {
+          var v = validateTranslation(seg.text || seg.orig || '', txt, targetLang);
+          if (!v.ok) { rejected[id] = v.reason; return; }
+          txt = v.text;
+        }
+        out[id] = txt; return;
+      }
       if (id && out[id]) { repaired++; return; } // 重複：保留第一筆
       orphans.push(txt); // 未知 id：先收著，依序補漏段
     });
     var missing = expected.filter(function (id) { return !out[id]; });
     /* 未知 id 譯文依序補到漏段（小模型常自創編號但順序正確） */
     while (orphans.length && missing.length) {
-      out[missing.shift()] = orphans.shift();
+      var candId = missing[0], candTxt = orphans.shift();
+      var candSeg = segById[candId];
+      if (candSeg && targetLang) {
+        var cv = validateTranslation(candSeg.text || candSeg.orig || '', candTxt, targetLang);
+        if (!cv.ok) { rejected[candId] = cv.reason; continue; }
+        candTxt = cv.text;
+      }
+      out[missing.shift()] = candTxt;
       repaired++;
     }
     missing = expected.filter(function (id) { return !out[id]; });
     if (!Object.keys(out).length)
       throw new Error('模型這次沒有回傳可用的譯文（格式跑掉或內容空白）。' +
         '已自動改逐段重送；若仍失敗，請換大一點的模型或縮小翻譯範圍。');
-    return { translations: out, missing: missing, repaired: repaired };
+    return { translations: out, missing: missing, repaired: repaired, rejected: rejected };
   }
   /* 譯文塞回原區塊的字級估算：中文字寬≈字級、半形≈0.55 字級。
      依區塊寬高估行數，必要時縮字級（下限 6），避免譯文溢出蓋到下文。 */
   function estimateWidth(text, size) {
     var w = 0;
     String(text || '').split('').forEach(function (ch) {
-      w += /[\u3400-\u9fff\uff00-\uffef]/.test(ch) ? size : size * 0.55;
+      if (/[\u3400-\u9fff\uff00-\uffef]/.test(ch)) w += size;
+      else if (/[\u0400-\u04ff]/.test(ch))
+        w += size * (/[A-Z\u0400-\u042f]/.test(ch) ? 0.74 : 0.62); // 西里爾較寬
+      else if (/[A-Z]/.test(ch)) w += size * 0.68;
+      else if (/[iljtf.,:;|']/.test(ch)) w += size * 0.32;
+      else if (/\s/.test(ch)) w += size * 0.3;
+      else w += size * 0.55;
     });
     return w;
   }
@@ -435,7 +523,7 @@
       // 逐顯式行估算＋換行損耗，避免清單/段落譯文擠出原框蓋到下文
       var lines = String(translated || '').split('\n').reduce(function (n, para) {
         // 英文詞不斷字估行數（與畫面/匯出換行一致）
-        var tokens = para.match(/[A-Za-z0-9][A-Za-z0-9._%+\/-]*|\s+|./g) || [];
+        var tokens = para.match(/[\p{L}\p{N}][\p{L}\p{N}._%+\/-]*|\s+|./gu) || [];
         var count = 1, cur = 0;
         tokens.forEach(function (tok) {
           var tw = estimateWidth(tok, size) * 1.05;
@@ -514,6 +602,8 @@
     emptyTranslateMessage: emptyTranslateMessage,
     buildTranslateMessages: buildTranslateMessages,
     parseTranslations: parseTranslations, fitFontSize: fitFontSize,
+    cleanTranslateText: cleanTranslateText,
+    validateTranslation: validateTranslation,
     splitTranslateBlock: splitTranslateBlock,
     estimateWidth: estimateWidth };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

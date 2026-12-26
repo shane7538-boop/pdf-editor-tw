@@ -100,5 +100,26 @@ check('翻譯 prompt 保留清單編號', A.buildTranslateMessages([{id:'p1b0s0'
 check('本機容錯三句：跳頁', A.localPlan('跳到第 3 頁',10).actions[0].action==='goto_page');
 check('本機容錯三句：搜尋', A.localPlan('搜尋螺旋槳',10).actions[0].query==='螺旋槳');
 check('本機容錯三句：螢光', A.localPlan('把螺旋槳的地方都螢光標記',10).actions[0].action==='add_highlight');
+
+/* wang 截圖：整份譯俄文後半中文殘留被計入已取代、□亂碼、重疊 */
+check('俄文譯文照抄中文被拒', !A.validateTranslation(
+  '區間3168（潮州 → 后里）09:14', '區間3168（潮州 → 后里）09:14', 'ru').ok);
+check('俄文譯文殘留中文被拒', !A.validateTranslation(
+  '詳細資訊', 'Подробная информация 詳細資訊', 'ru').ok);
+check('俄文正確譯文通過', A.validateTranslation(
+  '區間3168（潮州 → 后里）', 'Линия 3168 (Чжау → Хоули)', 'ru').ok);
+check('圖示亂碼清除', A.cleanTranslateText('□ 自強�(3000)116') === '自強 (3000)116');
+const ruParse = A.parseTranslations(JSON.stringify({translations:[
+  {id:'p1',text:'詳細資訊'},{id:'p2',text:'Подробная информация'}]}),
+  [{id:'p1',text:'詳細資訊'},{id:'p2',text:'詳細資訊'}], 'ru');
+check('殘留段算漏段不計成功', ruParse.missing.includes('p1') &&
+  ruParse.translations.p2 && ruParse.rejected.p1);
+check('嚴格重送提示要求音譯不留中文',
+  A.buildTranslateMessages([{id:'p1',text:'潮州'}],'俄文',{strict:true})[0]
+    .content.includes('不可留下中文漢字'));
+check('送翻前清亂碼', !A.buildTranslateMessages(
+  [{id:'p1',text:'□潮州'}],'俄文')[1].content.includes('□'));
+check('俄文長詞塞框縮字', A.fitFontSize(12,
+  'Подробная информация о расписании поездов', 180, 15, 1.3) < 12);
 console.log(pass + '/' + (pass + fail));
 process.exit(fail ? 1 : 0);
