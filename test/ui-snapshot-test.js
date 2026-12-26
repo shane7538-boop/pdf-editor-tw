@@ -226,6 +226,100 @@ app.whenReady().then(async () => {
   await sleep(1000);
   const backDark = await thumbDark();
   ok(backDark > 1000, '切頁回來縮圖仍有內容 dark=' + backDark);
+  const workflowBlankP = js(`window.AppBridge.actions.createBlank()`);
+  await sleep(600);
+  await js(`document.getElementById('modal-ok').click()`);
+  await sleep(1000);
+  // wang 完整工作流：空白頁貼電腦截圖 -> 加註解 -> 快照 -> 貼上。
+  // 四色截圖四角＋洋紅註解框做像素斷言，合成倍率錯誤時會放大裁切而失敗。
+  await js(`window.AppBridge.setScale(1)`);
+  await sleep(800);
+  const externalShot = await js(`(() => {
+    const c = document.createElement('canvas'); c.width = 1000; c.height = 500;
+    const x = c.getContext('2d');
+    x.fillStyle = '#ff0000'; x.fillRect(0, 0, 500, 250);
+    x.fillStyle = '#00c800'; x.fillRect(500, 0, 500, 250);
+    x.fillStyle = '#0000ff'; x.fillRect(0, 250, 500, 250);
+    x.fillStyle = '#ffff00'; x.fillRect(500, 250, 500, 250);
+    return c.toDataURL('image/png');
+  })()`);
+  clipRead = { hasImage: true, imageDataUrl: externalShot, text: '' };
+  await js(`window.AppBridge.actions.pasteClipboard()`);
+  await sleep(800);
+  const workflowPaste = await js(`(() => {
+    const pg = window.AppBridge.pages[window.AppBridge.current];
+    const a = pg.anns.filter(x => x.type === 'image').pop();
+    if (!a) return null;
+    Object.assign(a, { x: 50, y: 492, w: 495, h: 250 });
+    window.AppBridge.addAnn({ type: 'rect', x: 70, y: 512, w: 455, h: 210,
+      color: '#ff00ff', lineWidth: 6, opacity: 1, fill: null, fillOpacity: 0 });
+    window.AppBridge.addAnn({ type: 'text', text: '註解', x: 85, yTop: 730,
+      w: 160, size: 28, color: '#000000', bg: null });
+    window.AppBridge.drawOverlay();
+    return { x: a.x, y: a.y, w: a.w, h: a.h };
+  })()`);
+  ok(workflowPaste && workflowPaste.w === 495, '空白頁貼上外部截圖並加註解');
+  await sleep(500);
+  const sampleSnapshot = async (dataUrl, points) => js(`(async () => {
+    const img = await window.AppBridge.loadImage(${JSON.stringify(dataUrl)});
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    const pts = ${JSON.stringify(points)};
+    return { w: c.width, h: c.height, px: pts.map(([px, py]) =>
+      Array.from(x.getImageData(px, py, 1, 1).data.slice(0, 3))) };
+  })()`);
+  const nearColor = (px, rgb) => px && rgb.every((v, i) => Math.abs(px[i] - v) < 45);
+  // 框選快照（真實滑鼠）：PDF 座標約 x40..555、y482..752
+  clipImage = null;
+  await js(`window.AppBridge.setTool('snapshot')`);
+  await sleep(300);
+  const rect4 = await js(`(()=>{const r=document.getElementById('overlay').getBoundingClientRect();
+    return {l:r.left,t:r.top,w:r.width,h:r.height}})()`);
+  const mouse4 = (type, fx, fy) => win.webContents.sendInputEvent({ type,
+    x: Math.round(rect4.l + fx * rect4.w), y: Math.round(rect4.t + fy * rect4.h),
+    button: 'left', clickCount: 1 });
+  mouse4('mouseDown', 40 / 595, 90 / 842); await sleep(200);
+  mouse4('mouseMove', 555 / 595, 360 / 842); await sleep(200);
+  mouse4('mouseUp', 555 / 595, 360 / 842); await sleep(1200);
+  ok(!!clipImage, '空白頁截圖加註解後框選快照進剪貼簿');
+  const rectClip = clipImage;
+  const rectSnap = clipImage && await sampleSnapshot(clipImage,
+    [[40, 40], [990, 40], [40, 500], [990, 500], [60, 270]]);
+  ok(rectSnap && Math.abs(rectSnap.w - 1030) <= 6 && Math.abs(rectSnap.h - 540) <= 6 &&
+     nearColor(rectSnap.px[0], [255, 0, 0]) && nearColor(rectSnap.px[1], [0, 200, 0]) &&
+     nearColor(rectSnap.px[2], [0, 0, 255]) && nearColor(rectSnap.px[3], [255, 255, 0]) &&
+     nearColor(rectSnap.px[4], [255, 0, 255]),
+    '框選快照四角與註解完整不裁切 ' + JSON.stringify(rectSnap));
+  // 整頁快照同樣檢查四角與註解
+  clipImage = null;
+  await js(`window.AppBridge.actions.snapshotPage()`);
+  await sleep(1200);
+  const wholeSnap = clipImage && await sampleSnapshot(clipImage,
+    [[120, 220], [1070, 220], [120, 680], [1070, 680], [140, 450]]);
+  ok(wholeSnap && wholeSnap.w === 1190 && wholeSnap.h === 1684 &&
+     nearColor(wholeSnap.px[0], [255, 0, 0]) && nearColor(wholeSnap.px[1], [0, 200, 0]) &&
+     nearColor(wholeSnap.px[2], [0, 0, 255]) && nearColor(wholeSnap.px[3], [255, 255, 0]) &&
+     nearColor(wholeSnap.px[4], [255, 0, 255]),
+    '整頁快照四角與註解完整不裁切 ' + JSON.stringify(wholeSnap));
+  // 快照貼到新空白文件：完整落在頁面內、比例正確，且不被任意縮到 320pt
+  const wholeClip = rectClip;
+  const blank2P = js(`window.AppBridge.actions.createBlank()`);
+  await sleep(600);
+  await js(`document.getElementById('modal-ok').click()`);
+  await sleep(1000);
+  clipRead = { hasImage: true, imageDataUrl: wholeClip, text: '' };
+  await js(`window.AppBridge.actions.pasteClipboard()`);
+  await sleep(800);
+  const repasted = await js(`(() => {
+    const pg = window.AppBridge.pages[window.AppBridge.current];
+    const a = pg.anns.filter(x => x.type === 'image').pop();
+    return a ? { x: a.x, y: a.y, w: a.w, h: a.h, pw: pg.w, ph: pg.h } : null; })()`);
+  ok(repasted && repasted.x >= 0 && repasted.y >= 0 &&
+     repasted.x + repasted.w <= repasted.pw + 1 &&
+     repasted.y + repasted.h <= repasted.ph + 1 &&
+     Math.abs(repasted.w / repasted.h - 515 / 270) < 0.02 && repasted.w > 400,
+    '快照貼上新空白頁完整且尺寸正確 ' + JSON.stringify(repasted));
   // 切回原 PDF 再快照：空白檔的空 sources 不可污染原文件
   await js(`document.querySelectorAll('#doctabs .doctab')[0].click()`);
   await sleep(1000);
