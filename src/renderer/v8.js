@@ -1,6 +1,11 @@
 /* 繁中 PDF 編輯器 v8 介面層：偏好設定中心（37 類，含 AI / LLM）、動作編輯器/精靈、
    內容物件樹 + 原有向量形狀底層編輯、多文件搜尋、原地覆寫儲存、
    取代字型、條碼/圖片表單欄位。純邏輯在 src/v8-core.js。 */
+/* i18n 動態載入（index.html 過大無法經 connector 更新時亦可運作） */
+if (!window.I18n) {
+  const loadI18n = (src) => new Promise((res) => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
+  loadI18n('../i18n-core.js').then(() => loadI18n('i18n.js')).then(() => { try { applyPrefs(); } catch (e) {} });
+}
 const B = window.AppBridge;
 const V8 = window.V8Core;
 const $ = (s) => document.querySelector(s);
