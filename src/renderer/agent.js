@@ -502,7 +502,7 @@ async function collectSegments(scope, targetLang) {
         bold: !!b.bold, italic: !!b.italic,
         text: String(b.text || '').replace(/\s*\n\s*/g, ' ').trim() }];
       units.forEach((u, ui) => {
-        const text = String(u.text || '').trim();
+        const text = Core.cleanTranslateText ? Core.cleanTranslateText(u.text) : String(u.text || '').trim();
         /* 依目前目標語言篩選：切換語言後重新產生預覽會重新篩選，
            不沿用上一個目標語言的判斷（選俄文時中文段落也要翻） */
         if (!Core.isTranslatable(text, targetLang)) return;
@@ -515,7 +515,8 @@ async function collectSegments(scope, targetLang) {
           const overlapY = Math.min(o.y + o.h, u.y + u.h) - Math.max(o.y, u.y);
           if (overlapY > 2 && o.x > u.x + u.w) rightLimit = Math.min(rightLimit, o.x - 12);
         });
-        const isHeading = (u.fontSize || 12) >= 13 || u.h <= (u.fontSize || 12) * 1.6;
+        /* 只擴真正大字標題；時刻表等單行列不擴寬壓到圖示/鄰欄（wang 截圖重疊） */
+        const isHeading = (u.fontSize || 12) >= 13;
         if (isHeading && u.w < 300)
           u.w = Math.max(u.w, Math.min(rightLimit - u.x, Math.max(300, u.w * 2.4)));
         segs.push({ id: 'p' + (pi + 1) + 'b' + bi + (parts ? 's' + ui : ''), page: pi,
@@ -623,7 +624,7 @@ async function makeTranslatePreview() {
     };
     async function translateBatch(batch, depth) {
       if (trCancel || !batch.length) return;
-      let got = {}, pending = batch, lastErr = null;
+      let got = {}, pending = batch, lastErr = null, lastRejected = {};
       for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
         if (trCancel) break;
         hb.batchStart = Date.now(); hb.chars = 0; hb.lastDeltaAt = 0;
@@ -632,7 +633,7 @@ async function makeTranslatePreview() {
         /* 傳輸錯誤直接往外拋（不重試、不拆批）；只有回覆格式
            問題才走下面的容錯重送。 */
         const reply = await llmReply(
-          Core.buildTranslateMessages(pending, lang), {
+          Core.buildTranslateMessages(pending, lang, { strict: attempt > 0 }), {
             signal: trAbort.signal,
             maxTokens: Math.max(1024, Math.min(8192, srcChars * 2 + 512)),
             onDelta: (d) => {
@@ -641,12 +642,13 @@ async function makeTranslatePreview() {
             }
           });
         try {
-          const r = Core.parseTranslations(reply, pending.map(x => x.id));
-          Object.assign(got, r.translations);
+          const r = Core.parseTranslations(reply, pending, langCode);
+          Object.assign(got, r.translations); Object.assign(lastRejected, r.rejected || {});
           collectDone(batch, got); // 先收下，之後傳輸錯誤也不遺失
           pending = pending.filter(x => r.missing.includes(x.id));
           if (pending.length && attempt === 0)
-            trStatus('模型漏了 ' + pending.length + ' 段，自動重送漏掉的…');
+            trStatus('模型漏譯/殘留原文 ' + pending.length +
+              ' 段，自動以嚴格提示重送…');
         } catch (e) {
           lastErr = e;
           if (attempt === 0 && batch.length === 1)
@@ -666,9 +668,11 @@ async function makeTranslatePreview() {
         await translateBatch(rest.slice(mid), depth + 1);
       } else {
         failedSegs.push({ ...rest[0], translated: '', failed: true,
-          failReason: lastErr
-            ? '模型回覆格式跑掉，已自動逐段重送仍失敗'
-            : '模型一直漏譯這段，已自動逐段重送仍失敗' });
+          failReason: lastRejected[rest[0].id]
+            ? lastRejected[rest[0].id] + '，已自動嚴格重送仍失敗'
+            : lastErr
+              ? '模型回覆格式跑掉，已自動逐段重送仍失敗'
+              : '模型一直漏譯這段，已自動逐段重送仍失敗' });
         trProgress(Math.min(done.length + failedSegs.length, totalSegs),
           totalSegs);
       }
@@ -774,7 +778,7 @@ async function runTranslateReplace() {
     .filter(c => c.checked).map(c => {
       const i = Number(c.dataset.i);
       const ta = document.querySelector('.ai-tr-text[data-i="' + i + '"]');
-      return { ...trItems[i], translated: ta ? ta.value.trim() : trItems[i].translated };
+      return { ...trItems[i], translated: Core.cleanTranslateText(ta ? ta.value : trItems[i].translated) };
     });
   if (!picks.length) { trStatus('沒有勾選任何段落'); return; }
   if (picks.some(p => !p.translated)) { trStatus('有勾選段落的譯文是空的，請填寫或取消勾選'); return; }
