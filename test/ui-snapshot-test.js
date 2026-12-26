@@ -128,7 +128,7 @@ app.whenReady().then(async () => {
   win.webContents.sendInputEvent({type:'mouseUp',x:Math.round(itemR.x),y:Math.round(itemR.y),button:'left',clickCount:1});
   await sleep(1500);
   const snapStatus = await js(`document.getElementById('status-msg').textContent`);
-  ok(/整頁.*快照已複製/.test(snapStatus), '整頁快照狀態列回報成功：' + snapStatus);
+  ok(/(整頁.*快照已複製|Snapshot已Copy)/.test(snapStatus), '整頁快照狀態列回報成功：' + snapStatus);
   ok(!!clipImage && clipImage.startsWith('data:image/png'), '整頁快照 PNG 進剪貼簿');
   ok(await js(`document.getElementById('modal-back').hidden`),
     '整頁快照完不跳儲存對話框');
@@ -185,15 +185,54 @@ app.whenReady().then(async () => {
   clipImage = null;
   await js(`window.AppBridge.actions.snapshotPage()`);
   await sleep(1000);
-  ok(!!clipImage && /整頁.*快照已複製/.test(await js(`document.getElementById('status-msg').textContent`)),
+  ok(!!clipImage && /(整頁.*快照已複製|Snapshot已Copy)/.test(await js(`document.getElementById('status-msg').textContent`)),
     '空白文件整頁快照成功');
+  // 貼上截圖後縮圖同步（wang 實機：主畫面有圖、左側縮圖仍空白）：
+  // 縮圖舊版只畫底頁不畫註解層，貼上後也沒人觸發刷新。
+  await js(`(()=>{document.querySelectorAll('.side-pane').forEach(e=>e.classList.toggle('active',e.id==='side-thumbs'));
+    window.AppBridge.buildThumbs();})()`);
+  await sleep(800);
+  const thumbDark = () => js(`(()=>{const c=document.querySelector('.thumb canvas');
+    if(!c||!c.width) return -1; const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    let n=0; for(let i=0;i<d.length;i+=4){ if(d[i]<200||d[i+1]<200||d[i+2]<200) n++; } return n;})()`);
+  const thumbBlack = () => js(`(()=>{const c=document.querySelector('.thumb canvas');
+    if(!c||!c.width) return -1; const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    let n=0; for(let i=0;i<d.length;i+=4){ n+=d[i]; } return n;})()`);
+  const blankDark = await thumbDark();
+  ok(blankDark >= 0 && blankDark < 50, '貼上前空白頁縮圖近乎全白 dark=' + blankDark);
+  const colorPng = await js(`(()=>{const c=document.createElement('canvas');c.width=400;c.height=300;
+    const x=c.getContext('2d');x.fillStyle='#1565c0';x.fillRect(0,0,400,300);
+    x.fillStyle='#fff';x.font='bold 48px sans-serif';x.fillText('THUMB',40,160);
+    return c.toDataURL('image/png');})()`);
+  clipRead = { hasImage: true, imageDataUrl: colorPng, text: '' };
+  await js(`window.AppBridge.actions.pasteClipboard()`);
+  await sleep(1200);
+  const pastedDark = await thumbDark();
+  ok(pastedDark > 1000, '貼上截圖後縮圖立即顯示內容 dark=' + pastedDark);
+  // 貼上文字（另一種改頁操作）縮圖也要同步變化（黑字落在藍圖上，
+  // 以近黑像素計數，藍圖本身不算近黑）
+  const blackBefore = await thumbBlack();
+  clipRead = { hasImage: false, imageDataUrl: null, text: '縮圖同步測試文字' };
+  await js(`window.AppBridge.actions.pasteClipboard()`);
+  await sleep(1200);
+  const blackAfter = await thumbBlack();
+  const annTypes = await js(`window.AppBridge.pages[window.AppBridge.current].anns.map(a=>a.type).join(',')`);
+  ok(blackAfter < blackBefore - 200, '貼上文字後縮圖同步 sumR ' + blackBefore + '->' + blackAfter + ' anns=' + annTypes);
+  // 切到別的文件再切回來，縮圖內容仍在
+  const tabCount = await js(`document.querySelectorAll('#doctabs .doctab').length`);
+  await js(`document.querySelectorAll('#doctabs .doctab')[0].click()`);
+  await sleep(800);
+  await js(`document.querySelectorAll('#doctabs .doctab')[${tabCount - 1}].click()`);
+  await sleep(1000);
+  const backDark = await thumbDark();
+  ok(backDark > 1000, '切頁回來縮圖仍有內容 dark=' + backDark);
   // 切回原 PDF 再快照：空白檔的空 sources 不可污染原文件
   await js(`document.querySelectorAll('#doctabs .doctab')[0].click()`);
   await sleep(1000);
   clipImage = null;
   await js(`window.AppBridge.actions.snapshotPage()`);
   await sleep(1000);
-  ok(!!clipImage && /整頁.*快照已複製/.test(await js(`document.getElementById('status-msg').textContent`)),
+  ok(!!clipImage && /(整頁.*快照已複製|Snapshot已Copy)/.test(await js(`document.getElementById('status-msg').textContent`)),
     '切回原文件整頁快照成功');
   ok(errors.length === 0, 'console error 0' + (errors[0] ? ' ' + errors[0] : ''));
   console.log(`ui-snapshot-test: ${pass} pass, ${fail} fail`);
