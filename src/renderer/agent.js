@@ -837,8 +837,20 @@ Object.assign(B.actions, {
     if (input) { input.scrollIntoView(); input.focus(); }
   }
 });
+async function translateWholeDocReplace() {
+  if (busy || !B.needDoc()) return;
+  if (window.V10UI && window.V10UI.openAiPane) window.V10UI.openAiPane();
+  if (window.V10UI && window.V10UI.showAiTab) window.V10UI.showAiTab('translate');
+  const scopeEl = $('#ai-tr-scope'); if (scopeEl) scopeEl.value = 'doc';
+  const rangeEl = $('#ai-tr-range'); if (rangeEl) rangeEl.hidden = true;
+  trStatus('翻譯整份文件並取代原文中…');
+  await makeTranslatePreview();
+  if (!trItems || !trItems.some(d => !d.failed)) return;
+  document.querySelectorAll('.ai-tr-pick').forEach((c,i)=>{ c.checked = !trItems[i].failed; });
+  await runTranslateReplace();
+}
 window.AgentUI = { makePlan, runPlan, execAction, makeTranslatePreview,
-  runTranslateReplace, collectSegments, parseRangeInput,
+  runTranslateReplace, translateWholeDocReplace, collectSegments, parseRangeInput,
   get trItems() { return trItems; },
   get plan() { return plan; }, setPlan: (p) => { plan = p; renderPreview(); },
   get docKey() { return agentDocKey; },
