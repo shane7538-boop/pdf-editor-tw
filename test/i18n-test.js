@@ -63,4 +63,42 @@ for (const name of fs.readdirSync(rendererDir)) {
   for (const m of text.matchAll(/\.\.\/([a-z0-9-]+\.js)/g))
     ok(coreFiles.has(m[1]), `prepare packs ../${m[1]} referenced by ${name}`);
 }
+// #154 全面覆蓋守門（wang 2026-12-26 多張截圖漏譯）：
+// en/ru 字典 key 必須完全對等、譯文不得殘留中文（語言本名除外）
+const enKeys = Object.keys(I.DICT.en), ruKeys = Object.keys(I.DICT.ru);
+ok(enKeys.length === ruKeys.length, 'en/ru dict parity size');
+for (const k of enKeys) ok(k in I.DICT.ru, 'ru dict has key: ' + k);
+for (const loc of ['en', 'ru'])
+  for (const [k, v] of Object.entries(I.DICT[loc])) {
+    if (k === '🇹🇼 繁體中文') continue; // 語言本名保留
+    ok(!/[\u4e00-\u9fff]/.test(v), loc + ' translation has no CJK: ' + k + ' => ' + v);
+  }
+// index.html 的 title/placeholder/aria-label 也全部要有翻譯（先前只驗文字節點）
+const attrStrings = new Set();
+for (const m of html.matchAll(/(?:title|placeholder|aria-label)="([^"]+)"/g))
+  if (/[\u4e00-\u9fff]/.test(m[1])) attrStrings.add(m[1].trim());
+for (const z of attrStrings) {
+  ok(!/[\u4e00-\u9fff]/.test(I.t('en', z)), 'en attr string: ' + z);
+  ok(!/[\u4e00-\u9fff]/.test(I.t('ru', z)), 'ru attr string: ' + z);
+}
+// wang 截圖漏譯區：Share/Review 功能列、左側窗格、AI 面板、偏好殘留、狀態列
+const screenshotStrings = [
+  '寄送 Email', '作品集列印', '覆寫儲存', '動作編輯器', '多文件搜尋', '取代字型',
+  '拼字窗格', '順序窗格', '標籤窗格', '3D 模型樹', '順序', '標籤', '拼字',
+  'AI 結果', '模型狀態', '總結／翻譯', 'AI 對話', '翻譯取代', '翻譯目標語言',
+  '目前模型：尚未啟動', '偏好設定已即時套用並保存', '模型管理（本機模型下載/啟動）',
+  '下載/啟動本機模型、查看推論狀態都在模型管理；開啟前會先儲存目前偏好設定。',
+  'AI 跑在哪裡', '我的模型', '推薦下載', '搜尋下載', '進階設定'
+];
+for (const z of screenshotStrings) {
+  ok(!/[\u4e00-\u9fff]/.test(I.t('en', z)), 'en screenshot string: ' + z);
+  ok(!/[\u4e00-\u9fff]/.test(I.t('ru', z)), 'ru screenshot string: ' + z);
+}
+// 動態組合字串（計數/數字樣式）不得殘留中文
+for (const z of ['（已設定 3 顆）',
+  '共 37 類、91 項設定；標「無設定」的類別為誠實標記（離線定位或尚未實作），不是假按鈕。',
+  '目前文件：（未開啟）']) {
+  ok(!/[\u4e00-\u9fff]/.test(I.t('en', z)), 'en composite: ' + z);
+  ok(!/[\u4e00-\u9fff]/.test(I.t('ru', z)), 'ru composite: ' + z);
+}
 console.log(`i18n-test: ${n} passed, 0 failed`);
