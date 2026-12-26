@@ -7367,7 +7367,7 @@ function showSide(name) {
   $$('#side-tabs button, #side-tabs2 button').forEach(b => b.classList.toggle('active', b.dataset.side === name));
   $$('.side-pane').forEach(p => p.classList.toggle('active', p.id === 'side-' + name));
   if (name === 'annots') buildAnnotList();
-  if (name === 'attach') buildAttachPanel();
+  if (name === 'attach' || name === 'layers') buildAttachPanel();
 }
 function bindUI() {
   $$('.tab').forEach(tab => tab.addEventListener('click', () => {

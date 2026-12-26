@@ -116,7 +116,7 @@
 
   /* ---------- 左窗格：圖示列/標題/釘選/收合/拖曳寬度 ---------- */
   const sidebar = $('#sidebar');
-  const PANE_TITLES = { outline: '書籤', thumbs: '縮圖', annots: '註解', attach: '附件/圖層',
+  const PANE_TITLES = { outline: '書籤', thumbs: '縮圖', annots: '註解', attach: '附件', layers: '圖層',
     search: '搜尋', form: '表單欄位', ocr: 'OCR 結果', compare: '比對結果',
     signatures: '簽章', destinations: '目的地', content: '內容', stamps: '圖章調色盤',
     styles: '註解樣式', history: '歷史', links: '連結' };
@@ -131,11 +131,7 @@
   $$('#side-tabs button').forEach((b) => b.addEventListener('click', () => {
     expandPane();
     const label = b.querySelector('span') ? b.querySelector('span').textContent : '';
-    $('#pane-title').textContent = label === '圖層' ? '附件/圖層' : (PANE_TITLES[b.dataset.side] || label);
-    if (label === '圖層') {
-      const h = $('#layer-head');
-      if (h) setTimeout(() => h.scrollIntoView({ block: 'start' }), 30);
-    }
+    $('#pane-title').textContent = PANE_TITLES[b.dataset.side] || label;
   }));
   $('#pane-close').addEventListener('click', () => sidebar.classList.add('pane-collapsed'));
   $('#pane-pin').addEventListener('click', (e) => {

@@ -1340,3 +1340,34 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .mm-aux-select select{max-width:min(620px,calc(100vw - 180px));min-width:0}
 .mm-file-aux{opacity:1;cursor:pointer}
 .mm-file-aux input{cursor:pointer}
+
+/* 左側選單自訂：更多選單 + 設定對話框 */
+#rail-more-menu{position:fixed;z-index:300;background:var(--card);border:1px solid var(--border);
+  border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:6px;min-width:160px;max-height:80vh;overflow-y:auto}
+.rail-more-item{display:block;width:100%;text-align:left;border:none;background:transparent;
+  padding:8px 12px;border-radius:6px;color:var(--text);font-size:13px;cursor:pointer}
+.rail-more-item:hover{background:var(--btn-hover)}
+.rail-more-settings{border-top:1px solid var(--border);margin-top:4px;color:var(--accent-dark)}
+#rail-settings-overlay{position:fixed;inset:0;z-index:310;background:rgba(0,0,0,.45);
+  display:flex;align-items:center;justify-content:center}
+#rail-settings-box{background:var(--card);color:var(--text);border-radius:12px;padding:20px 22px;
+  width:min(480px,92vw);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 16px 48px rgba(0,0,0,.35)}
+#rail-settings-box h3{margin:0 0 6px;font-size:18px}
+#rail-set-list{overflow-y:auto;margin:10px 0;border:1px solid var(--border);border-radius:8px}
+.rail-set-row{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;
+  border-bottom:1px solid var(--border)}
+.rail-set-row:last-child{border-bottom:none}
+.rail-set-row:hover{background:var(--btn-hover)}
+.rail-set-selected{background:var(--btn-active);outline:2px solid var(--accent);outline-offset:-2px}
+.rail-set-dragging{opacity:.45}
+.rail-set-drag{cursor:grab;color:var(--muted);font-size:16px}
+.rail-set-label{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.rail-set-hidden .rail-set-label{color:var(--muted)}
+.rail-set-state{color:var(--accent-dark);font-size:12px}
+.rail-set-hidden .rail-set-state{color:var(--muted)}
+.rail-set-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rail-set-spacer{flex:1}
+.rail-set-actions button{padding:8px 14px;border-radius:8px;border:1px solid var(--btn-border);
+  background:var(--card);color:var(--text);cursor:pointer;font-size:13px}
+.rail-set-actions button:hover{background:var(--btn-hover)}
+.rail-set-actions button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
