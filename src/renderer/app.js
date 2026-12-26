@@ -3647,8 +3647,15 @@ function bindOverlay() {
     if (ann.type === 'redact') status('已標記遮蔽區。用「保護 → 套用遮蔽」永久移除內容');
   });
 }
-async function finishSnapshot(out, label) {
+/* 程式內複製的圖片（快照/已調整大小的圖片）記住原始 PDF 尺寸（pt）：
+   剪貼簿只剩像素、DPI 會遺失，貼回時若只用像素換算，
+   快照（2 倍解析度）會變小、調整過的圖會變回原始大小（wang 實機）。
+   貼上時像素尺寸吻合就用記住的 pt 尺寸，維持原大小。 */
+let lastInternalImageCopy = null;
+async function finishSnapshot(out, label, ptW, ptH) {
   // 快照完直接複製到剪貼簿，不跳儲存對話框（wang 2026-12-25）
+  lastInternalImageCopy = { pxW: out.width, pxH: out.height,
+    ptW: ptW || out.width / 2, ptH: ptH || out.height / 2 };
   const dataUrl = out.toDataURL('image/png');
   try {
     await window.api.clipboardImage(dataUrl);
@@ -3705,7 +3712,7 @@ async function snapshotRectInner(rect) {
   const out = document.createElement('canvas');
   out.width = Math.max(1, Math.round(sw)); out.height = Math.max(1, Math.round(sh));
   out.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
-  await finishSnapshot(out, '框選區域');
+  await finishSnapshot(out, '框選區域', sw / renderScale, sh / renderScale);
 }
 async function snapshotWholePage() {
   if (!needDoc()) return;
@@ -3713,7 +3720,8 @@ async function snapshotWholePage() {
     const renderScale = 2; // 整頁固定 2 倍，含註解
     const { canvas } = await renderPageToCanvas(curPage(), renderScale);
     await compositeAnns(canvas, current, renderScale);
-    await finishSnapshot(canvas, '整頁（第 ' + (current + 1) + ' 頁）');
+    await finishSnapshot(canvas, '整頁（第 ' + (current + 1) + ' 頁）',
+      canvas.width / renderScale, canvas.height / renderScale);
   } catch (e) { status('整頁快照失敗：' + ((e && e.message) || String(e))); }
 }
 function dataUrlToBytes(dataUrl) {
@@ -5110,7 +5118,9 @@ async function imageFlow() {
   if (!img) return;
   const el = new Image();
   el.onload = () => {
-    const w = Math.min(320, el.naturalWidth);
+    /* 外部圖片以 96 dpi 換算 PDF 尺寸（72pt/吋）：像素直接當 pt 會變大，
+       寫死上限 320 又會把大圖縮小（wang 實機）。放上頁面時再夾限不超出頁邊。 */
+    const w = el.naturalWidth * 72 / 96;
     pendingPlace = { type: 'image', dataUrl: img.dataUrl, w, h: w * el.naturalHeight / el.naturalWidth };
     status('請點一下頁面上要放圖片的位置');
   };
@@ -5514,17 +5524,19 @@ function pageDimsOf(pi) {
     : (sources[page.src] && sources[page.src].dims[page.srcIndex])) ||
     curDims || { w: 595, h: 842 };
 }
-/* 圖片完整落在頁面內：寬高都限 80% 頁面、等比例縮小，位置夾限不超出頁邊。
-   不再任意限寬 320pt：大框/整頁快照與電腦截圖貼回時會被縮得過小，
-   看起來尺寸不正確；實際上限由頁面與目前可見區決定。 */
-function fitImageInPage(nw, nh, dims, cx, cy, vis) {
+/* 貼上圖片維持原尺寸（wang 實機：快照貼上變小、Windows 擷取圖變大）：
+   - 程式內複製（快照/調整過的圖片）：用記住的 PDF 尺寸 pt，原大小貼回。
+   - 外部圖片（Windows 擷取等）：像素以 96 dpi 換算 pt（72/96），
+     不再像素直接當 pt（變大）、也不再寫死上限 320/80% 頁面（變小）。
+   只有比整頁還大時才等比例縮到完整落在頁面內，不裁切；
+   放大檢視時圖片可能超出可見區（文件內完整，可捲動/縮小檢視），
+   不為了塞進畫面而改變尺寸。位置夾限不超出頁邊。 */
+function fitImageInPage(nw, nh, dims, cx, cy, vis, ptSize) {
   nw = nw || 320; nh = nh || 240;
-  /* vis：目前可見區（PDF 座標）。放大檢視時只夾頁面不夠，
-     圖片比畫面大，上下/左右超出可見區看起來被裁切（wang 實機回報）。 */
-  const limits = [(dims.w * 0.8) / nw, (dims.h * 0.8) / nh, 1];
-  if (vis && vis.w > 10 && vis.h > 10) limits.push((vis.w * 0.9) / nw, (vis.h * 0.9) / nh);
-  const scaleF = Math.min(...limits);
-  const w = Math.max(1, nw * scaleF), h = Math.max(1, nh * scaleF);
+  const wantW = ptSize && ptSize.w > 0 ? ptSize.w : nw * 72 / 96;
+  const wantH = ptSize && ptSize.h > 0 ? ptSize.h : nh * 72 / 96;
+  const scaleF = Math.min(1, dims.w / wantW, dims.h / wantH);
+  const w = Math.max(1, wantW * scaleF), h = Math.max(1, wantH * scaleF);
   let x = Math.max(0, Math.min(Math.max(0, dims.w - w), cx - w / 2));
   let y = Math.max(0, Math.min(Math.max(0, dims.h - h), cy - h / 2));
   if (vis && vis.w > w && vis.h > h) {
@@ -5538,6 +5550,30 @@ function clampPlacedInPage(w, h, dims, cx, cy) {
   const ww = w * scaleF, hh = h * scaleF;
   return { x: Math.max(0, Math.min(Math.max(0, dims.w - ww), cx - ww / 2)),
     y: Math.max(0, Math.min(Math.max(0, dims.h - hh), cy - hh / 2)), w: ww, h: hh };
+}
+/* 複製已調整大小的圖片到剪貼簿：以目前顯示尺寸（pt）2 倍解析度輸出，
+   並記住 pt 尺寸，貼回時維持調整後的大小，不變回原始像素大小。 */
+async function copySelectedImage() {
+  const a = selectedAnn();
+  if (!a || !a.dataUrl || !(a.w > 0) || !(a.h > 0)) {
+    status('請先選取一張圖片再複製'); return false;
+  }
+  const ok = await new Promise(resolve => {
+    const el = new Image();
+    el.onload = async () => {
+      const out = document.createElement('canvas');
+      out.width = Math.max(1, Math.round(a.w * 2));
+      out.height = Math.max(1, Math.round(a.h * 2));
+      out.getContext('2d').drawImage(el, 0, 0, out.width, out.height);
+      lastInternalImageCopy = { pxW: out.width, pxH: out.height, ptW: a.w, ptH: a.h };
+      try { await window.api.clipboardImage(out.toDataURL('image/png')); resolve(true); }
+      catch (e) { resolve(false); }
+    };
+    el.onerror = () => resolve(false);
+    el.src = a.dataUrl;
+  });
+  status(ok ? '圖片已複製到剪貼簿，貼上時維持目前大小' : '圖片複製到剪貼簿失敗');
+  return ok;
 }
 async function pasteClipboardAt(pageIdx, px, py) {
   if (!pages.length) { status('請先開啟 PDF'); return null; }
@@ -5572,7 +5608,11 @@ async function pasteClipboardAt(pageIdx, px, py) {
     const ann = await new Promise(resolve => {
       const el = new Image();
       el.onload = () => {
-        const fit = fitImageInPage(el.naturalWidth, el.naturalHeight, dims, cx, cy, vis);
+        const internal = lastInternalImageCopy &&
+          el.naturalWidth === lastInternalImageCopy.pxW &&
+          el.naturalHeight === lastInternalImageCopy.pxH
+          ? { w: lastInternalImageCopy.ptW, h: lastInternalImageCopy.ptH } : null;
+        const fit = fitImageInPage(el.naturalWidth, el.naturalHeight, dims, cx, cy, vis, internal);
         resolve(addAnn({ type: 'image', dataUrl: clip.imageDataUrl, ...fit }, pi));
       };
       el.onerror = () => resolve(null);
@@ -5594,6 +5634,7 @@ const actions = {
   calloutStyles: () => calloutStylesFlow(),
   stampGrid: () => stampGridFlow(),
   pasteClipboard: (pi, x, y) => pasteClipboardAt(pi, x, y),
+  copyImage: () => copySelectedImage(),
   closeDoc: () => closeDoc(),
   open: () => openFlow(false),
   openTab: () => openFlow(true),
@@ -7313,7 +7354,7 @@ Object.assign(actions, {
     status('偏好設定已儲存');
   },
   about: async () => {
-    await showModal('關於 PWD-Editor v12.10.23',
+    await showModal('關於 PWD-Editor v12.10.24',
       '<p>PWD-Editor（PingtungWanDan PDF Editor），原創開發的離線 PDF 編輯器，繁體中文介面。</p>' +
       '<p class="hint">完整功能對照表請看 ZIP 裡的「功能對照表.txt」，逐項標示已完成／部分完成／未完成。' +
       'OCR 使用開源 Tesseract（繁中+英文），準確率可能低於商業引擎。AI 助理依需求不做。</p>');
@@ -7455,6 +7496,9 @@ function bindUI() {
       else if (k === 'z') { e.preventDefault(); undo(); }
       else if (k === 'y') { e.preventDefault(); redo(); }
       else if (k === 'c' && selection) { e.preventDefault(); actions.copySel(); }
+      else if (k === 'c' && selectedAnn() && selectedAnn().dataUrl) {
+        e.preventDefault(); copySelectedImage();
+      }
       else if (k === 'a' && pages.length && ['select', 'textsel', 'highlight', 'underline', 'strikethrough'].includes(tool)) {
         e.preventDefault(); selectAllText();
       }
