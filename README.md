@@ -24,7 +24,8 @@
 
 | 版本 | 說明 |
 | --- | --- |
-| **[v12.10.21（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.21)** | 空白頁快照裁切修復（#99）：空白頁貼電腦截圖、加註解後再框選／整頁快照，註解與貼上圖片不再被雙重放大裁切；快照合成前先載入圖片註解，剛貼上就快照也不缺圖；大框／整頁快照與電腦截圖貼回不再任意縮到 320pt，依頁面與可見區等比例完整放入。詳見 [RELEASE-v12.10.21.md](RELEASE-v12.10.21.md) |
+| **[v12.10.22（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.22)** | 上方 AI 功能列「AI 面板」群組新增「模型管理」入口，點擊直接開啟本機模型下載／啟動，不必先進偏好設定；英文／俄文字典同步。詳見 [RELEASE-v12.10.22.md](RELEASE-v12.10.22.md) |
+| [v12.10.21](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.21) | 空白頁快照裁切修復（#99）：空白頁貼電腦截圖、加註解後再框選／整頁快照，註解與貼上圖片不再被雙重放大裁切；快照合成前先載入圖片註解，剛貼上就快照也不缺圖；大框／整頁快照與電腦截圖貼回不再任意縮到 320pt，依頁面與可見區等比例完整放入。詳見 [RELEASE-v12.10.21.md](RELEASE-v12.10.21.md) |
 | **[v12.10.20](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.20)** | 貼上截圖後左側縮圖同步修復：縮圖改畫底頁＋註解層，貼上圖片／文字等改頁操作後自動刷新該頁縮圖，不再主畫面有圖、縮圖空白。詳見 [RELEASE-v12.10.20.md](RELEASE-v12.10.20.md) |
 | **[v12.10.19](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.19)** | 「我的模型」LoRA 列比照視覺／加速模型介面：標籤「LoRA 模型」、下拉自行挑選（含不使用）、旁邊刪除只刪選到的 LoRA 檔、同家族 LoRA 標 ★ 建議並有 ★ 說明列；尚無已下載 LoRA 時整列仍顯示（刪除停用），不再看起來像沒做。下載後仍不會自動套用。英文／俄文字典同步。詳見 [RELEASE-v12.10.19.md](RELEASE-v12.10.19.md) |
 | **[v12.10.18](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.18)** | 上方 AI 功能列新增「AI 面板」群組：模型狀態／總結／翻譯／AI 對話／AI Agent／翻譯取代 5 個入口，點擊開啟 AI 結果面板並切到該頁籤，內容保留；英文／俄文字典同步。詳見 [RELEASE-v12.10.18.md](RELEASE-v12.10.18.md) |

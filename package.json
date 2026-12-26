@@ -1,7 +1,7 @@
 {
   "name": "pwd-editor",
-  "version": "12.10.21",
-  "description": "PWD-Editor（PingtungWanDan PDF Editor）— 免費開源繁中 PDF 編輯器 v12.10.21（Tauri Rust 後端 + Electron fallback；內建 llama.cpp 本機 LLM；CAD DXF/DWG 雙向轉換）",
+  "version": "12.10.22",
+  "description": "PWD-Editor（PingtungWanDan PDF Editor）— 免費開源繁中 PDF 編輯器 v12.10.22（Tauri Rust 後端 + Electron fallback；內建 llama.cpp 本機 LLM；CAD DXF/DWG 雙向轉換）",
   "main": "src/main.js",
   "author": "Muse",
   "license": "MIT",
