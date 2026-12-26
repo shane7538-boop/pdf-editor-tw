@@ -1,6 +1,6 @@
 [package]
 name = "pdf-editor-tw"
-version = "12.10.19"
+version = "12.10.20"
 edition = "2021"
 description = "PWD-Editor（Tauri 版：Rust 後端 + 既有 HTML/CSS/JS 介面）"
 
