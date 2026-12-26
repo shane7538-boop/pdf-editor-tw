@@ -127,7 +127,9 @@ async function openPrefs(initialCat) {
     '<hr><div class="row">' +
     '<button type="button" id="v8-prefs-export">匯出設定 JSON</button>' +
     '<button type="button" id="v8-prefs-import">匯入設定 JSON</button>' +
-    '<button type="button" id="v8-prefs-reset">還原預設值</button></div>' +
+    '<button type="button" id="v8-prefs-reset">還原預設值</button>' +
+    '<button type="button" id="v8-prefs-clear-rb"><span>清除所有按鈕的個別大小</span>' +
+    '<span id="v8-prefs-clear-rb-n"></span></button></div>' +
     '<p class="hint">共 ' + cats.length + ' 類、' +
     cats.reduce((n, c) => n + c.settings.length, 0) +
     ' 項設定；標「無設定」的類別為誠實標記（離線定位或尚未實作），不是假按鈕。</p>' +
@@ -216,6 +218,22 @@ async function openPrefs(initialCat) {
       await savePrefs(); applyPrefs();
       B.status('設定已匯入並套用，重新開啟偏好設定查看');
     } catch (e) { B.status('設定匯入失敗：' + e.message); }
+  });
+  const clearRb = $('#v8-prefs-clear-rb');
+  const syncClearRb = () => {
+    const n = window.RibbonDisplay
+      ? Object.keys(window.RibbonDisplay.buttonSizes()).length
+      : Object.keys(prefs().ribbonButtonSizes || {}).length;
+    const el = $('#v8-prefs-clear-rb-n');
+    if (el) el.textContent = '（已設定 ' + n + ' 顆）';
+    if (clearRb) clearRb.disabled = !n;
+  };
+  syncClearRb();
+  if (clearRb) clearRb.addEventListener('click', async () => {
+    if (!confirm('確定清除所有按鈕的個別大小，全部恢復跟隨全域設定嗎？')) return;
+    if (window.RibbonDisplay) window.RibbonDisplay.clearAllButtonSizes();
+    else { delete B.store.prefs.ribbonButtonSizes; await savePrefs(); }
+    syncClearRb();
   });
   const rst = $('#v8-prefs-reset');
   if (rst) rst.addEventListener('click', async () => {

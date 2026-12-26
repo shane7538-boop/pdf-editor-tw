@@ -278,6 +278,59 @@ app.whenReady().then(async () => {
   await js(`window.RibbonDisplay.apply({ribbonIconSize:'medium',ribbonLabelMode:'iconText'},{persist:true})`);
   await sleep(140);
 
+  /* ===== 4b. #148 逐顆大小：右鍵單顆按鈕 ===== */
+  win.setSize(1920, 900);
+  await sleep(350);
+  await js(`document.querySelector('.tab[data-tab="home"]').click()`);
+  await sleep(200);
+  pt = await centerOf('.panel.active .rb-lg[data-tool="edittext"]');
+  await clickXY(pt.x, pt.y, 'right');
+  let btnMenu = await js(`(() => { const m = document.querySelector('#ribbon-ctx-menu');
+    return { hidden: m.hidden, text: m.textContent,
+      iconMin: document.querySelector('[data-rcm-btn="icon"]').min,
+      iconMax: document.querySelector('[data-rcm-btn="icon"]').max,
+      follow: document.querySelector('[data-rcm-follow]').checked }; })()`);
+  check('#148 右鍵單顆開逐顆選單（名稱/滑桿20–56/跟隨全域勾選）',
+    !btnMenu.hidden &&
+    (btnMenu.text.includes('這顆按鈕') || btnMenu.text.includes('This button')) &&
+    (btnMenu.text.includes('編輯文字') || btnMenu.text.includes('Edit Text')) &&
+    btnMenu.iconMin === '20' &&
+    btnMenu.iconMax === '56' && btnMenu.follow === true,
+    JSON.stringify(btnMenu).slice(0, 200));
+  await clickSel('#ribbon-ctx-menu [data-rcm-btn-preset="large"]');
+  disp = await js(`(() => {
+    const b = document.querySelector('.panel.active .rb-lg[data-tool="edittext"]');
+    const other = document.querySelector('.panel.active .rb-lg[data-tool="select"]');
+    return { icon: b.querySelector('.ic').getBoundingClientRect().width,
+      otherIcon: other.querySelector('.ic').getBoundingClientRect().width,
+      sizes: window.RibbonDisplay.buttonSizes() }; })()`);
+  check('#148 快捷大只放大這顆（48px、鄰居維持中36px）',
+    Math.abs(disp.icon - 48) < 1.5 && Math.abs(disp.otherIcon - 36) < 1.5,
+    JSON.stringify(disp));
+  check('#148 逐顆設定持久化到 store',
+    store.prefs && store.prefs.ribbonButtonSizes &&
+    store.prefs.ribbonButtonSizes['home:tool:edittext#1'].icon === 48,
+    JSON.stringify(store.prefs && store.prefs.ribbonButtonSizes));
+  /* 極端值 56/18 不裁切標籤 */
+  await js(`window.RibbonDisplay.setButtonSize('home:tool:edittext#1','lg',56,18,{persist:true})`);
+  await sleep(250);
+  const badExtreme = await labelScan();
+  check('#148 極端值圖示56/文字18 標籤不截斷不重疊',
+    badExtreme.length === 0, badExtreme.slice(0, 3).join(' | '));
+  pt = await centerOf('.panel.active .rb-lg[data-tool="edittext"]');
+  await clickXY(pt.x, pt.y, 'right');
+  await clickSel('#ribbon-ctx-menu [data-rcm-kind="btn-reset"]');
+  disp = await js(`(() => {
+    const b = document.querySelector('.panel.active .rb-lg[data-tool="edittext"]');
+    return { icon: b.querySelector('.ic').getBoundingClientRect().width,
+      sizes: window.RibbonDisplay.buttonSizes() }; })()`);
+  check('#148 恢復這顆預設回跟隨全域（36px）',
+    Math.abs(disp.icon - 36) < 1.5 &&
+    !disp.sizes['home:tool:edittext#1'], JSON.stringify(disp));
+  await js(`window.RibbonDisplay.hideMenu()`);
+  win.setSize(1280, 860);
+  await sleep(300);
+
   /* ===== 開文件 + 工作區裁切矩陣 ===== */
   await js(`(async () => { const f = await window.api.readFilePath(${JSON.stringify(FIXTURE)});
     await window.AppBridge.openDocument(f.name, f.bytes, f.path, false); })()`);
