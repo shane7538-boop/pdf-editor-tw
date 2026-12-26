@@ -1280,3 +1280,15 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 #modal .ai-bm-row .aibm-page{width:64px;flex:none}
 #modal .ai-bm-row .aibm-depth{flex:none}
 #modal .ai-bm-row .aibm-pick{flex:none}
+
+/* 本機模型設定頁籤分類（推薦/搜尋分開） */
+.mm-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 4px}
+#mm-panel .mm-tab{flex:1 1 auto;min-height:40px;border:1px solid var(--border);
+  border-radius:10px;background:var(--panel);color:var(--text);font-size:14px}
+#mm-panel .mm-tab.mm-tab-on{background:var(--accent);color:var(--on-accent,#fff);
+  border-color:var(--accent);font-weight:700}
+.mm-tab-pane[hidden]{display:none}
+.mm-aux-select{display:flex;flex-direction:column;gap:6px;margin-top:8px;align-items:flex-start}
+.mm-aux-select select{max-width:100%}
+.mm-file-aux{opacity:1;cursor:pointer}
+.mm-file-aux input{cursor:pointer}

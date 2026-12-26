@@ -7,7 +7,7 @@ let win = null;
 function createWindow() {
   win = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1024, minHeight: 640,
-    title: 'PWD-Editor v12.10.11',
+    title: 'PWD-Editor v12.10.12',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

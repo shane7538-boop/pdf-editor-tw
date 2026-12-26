@@ -1,7 +1,7 @@
 /* 繁中 PDF 編輯器 v11 介面層：本機模型管理面板。
    「模型管理」入口在偏好設定「AI / LLM」分類（#38：不放 AI 對話面板，
    面板只保留推論狀態顯示），開啟面板可：
-     - 推薦清單一鍵下載（Qwen2.5 等 GGUF Q4_K_M）
+     - 推薦清單一鍵下載（gemma-4-E2B 優先）
      - 搜尋 HuggingFace GGUF 模型、選檔案下載（進度/速度/取消/續傳）
      - 已下載模型以 llama-server 啟動，或 Ollama pull/run
      - 啟動後自動把 LLM 偏好設定切到本機端點，總結/翻譯直接可用
@@ -163,12 +163,12 @@ function modelFileNote(f) {
       (hasBuiltinMtp(name) ? '；內建 MTP 加速，在下方加速模型選單挑選「內建 MTP」後啟用推測解碼' : '');
   }
   const role = cls.auxType === 'mmproj'
-    ? '輔助檔・視覺 mmproj：不能單獨啟動，下載主模型時系統會標註建議下載、由你自行勾選'
+    ? '輔助檔・視覺 mmproj：讓主模型能看圖，不能單獨啟動；★ 為建議下載的視覺模型，由你自行勾選要不要下載'
     : cls.auxType === 'dflash'
-      ? '輔助檔・DFlash 草稿模型：推測解碼加速用，不能單獨聊天/啟動，必須搭配對應主模型；下載主模型時系統會標註建議下載、由你自行勾選，選用後加速（會多佔記憶體）'
+      ? '輔助檔・DFlash 草稿模型（備選加速）：推測解碼加速用，不能單獨聊天/啟動，必須搭配對應主模型；與 MTP 選一種就好、不用兩個一起下載使用，由你自行勾選（會多佔記憶體）'
       : cls.auxType === 'mtp'
-        ? '輔助檔・MTP 草稿模型：推測解碼加速用，不能單獨聊天/啟動，必須搭配對應主模型；下載主模型時系統會標註建議下載、由你自行勾選，選用後加速（會多佔記憶體）'
-        : '輔助檔・' + cls.label + '：不能單獨啟動，需搭配主模型';
+        ? '輔助檔・MTP 草稿模型（★ 優先建議的加速）：推測解碼加速用、較穩省記憶體，不能單獨聊天/啟動，必須搭配對應主模型；與 DFlash 選一種就好，由你自行勾選（會多佔記憶體）'
+        : '輔助檔・' + cls.label + '：不能單獨啟動，需搭配主模型，由你自行勾選';
   return role + quantText +
     '。注意：這裡的量化只代表輔助檔本身精度，不代表主模型品質較好';
 }
@@ -212,6 +212,20 @@ function auxRecommendReason(f, mainName, auxType) {
   if ((auxType === 'dflash' || auxType === 'mtp') && /Q4_K_M/i.test(f.name))
     return '加速草稿建議 Q4_K_M，速度與品質平衡';
   return '此類別最適合搭配這個主模型';
+}
+/* 加速建議：MTP 優先（較穩、省記憶體），沒有 MTP 才建議 DFlash；
+   兩者二選一，不用一起下載使用。 */
+function recommendedAccel(files, mainName) {
+  return recommendedAux(files, mainName, 'mtp') ||
+    recommendedAux(files, mainName, 'dflash');
+}
+function auxPriorityNote(auxType, hasMtp) {
+  if (auxType === 'mmproj') return '視覺模型，建議下載';
+  if (auxType === 'mtp') return '★ 優先建議下載（加速首選）';
+  if (auxType === 'dflash') return hasMtp
+    ? '備選加速（與 MTP 二選一，不用兩個一起下載）'
+    : '★ 建議下載（加速；與 MTP 二選一）';
+  return '自行決定是否下載';
 }
 function pairedAux(m, list, auxType) {
   const dirOf = p => String(p || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
@@ -350,7 +364,15 @@ function buildPanel() {
      '<div class="mm-head"><h3>本機模型</h3>' +
     '<button id="mm-close">關閉</button></div>' +
     '<p class="hint">在本機跑 AI，文件內容不出這台電腦。下載模型只在你按下按鈕時連網。</p>' +
+    '<div class="mm-tabs" role="tablist" aria-label="本機模型設定分類">' +
+    '<button type="button" role="tab" data-mm-tab="status" class="mm-tab mm-tab-on" aria-selected="true">目前狀態</button>' +
+    '<button type="button" role="tab" data-mm-tab="device" class="mm-tab" aria-selected="false">AI 跑在哪裡</button>' +
+    '<button type="button" role="tab" data-mm-tab="mine" class="mm-tab" aria-selected="false">我的模型</button>' +
+    '<button type="button" role="tab" data-mm-tab="recommend" class="mm-tab" aria-selected="false">推薦下載</button>' +
+    '<button type="button" role="tab" data-mm-tab="search" class="mm-tab" aria-selected="false">搜尋下載</button>' +
+    '<button type="button" role="tab" data-mm-tab="advanced" class="mm-tab" aria-selected="false">進階設定</button></div>' +
 
+    '<section class="mm-tab-pane" data-mm-pane="status">' +
     '<h4 class="mm-step"><span class="mm-step-no">1</span>目前狀態</h4>' +
     '<div id="mm-status" class="mm-box mm-status-card">尚未查詢…</div>' +
     vcHelpHtml() +
@@ -374,8 +396,9 @@ function buildPanel() {
     '<span>續傳：<b id="mm-progress-resume">中斷後可續傳（保留 .part 檔）</b></span>' +
     '</div>' +
     '<div class="row"><span id="mm-progress-text" class="hint"></span>' +
-    '<button id="mm-cancel">取消</button></div></div>' +
+    '<button id="mm-cancel">取消</button></div></div></section>' +
 
+    '<section class="mm-tab-pane" data-mm-pane="device" hidden>' +
     '<h4 class="mm-step"><span class="mm-step-no">2</span>AI 跑在哪裡？</h4>' +
     '<div class="mm-seg" role="group" aria-label="AI 執行裝置">' +
     '<button type="button" data-device-mode="auto">自動（推薦）</button>' +
@@ -389,27 +412,31 @@ function buildPanel() {
     '<span id="mm-runtime-vulkan" class="mm-chip">內建引擎：CPU＋GPU</span></div>' +
     '<p class="hint" id="mm-gpu-hint">偵測顯示卡中…</p>' +
     '<p class="hint"><span id="mm-device-current" class="mm-chip"></span> ' +
-    '隨選即時儲存，下次啟動模型生效（執行中的模型不會被中斷）。GPU 版已內建，不用另外下載。</p>' +
+    '隨選即時儲存，下次啟動模型生效（執行中的模型不會被中斷）。GPU 版已內建，不用另外下載。</p></section>' +
 
+    '<section class="mm-tab-pane" data-mm-pane="mine" hidden>' +
      '<h4 class="mm-step"><span class="mm-step-no">3</span>我的模型</h4>' +
     '<p class="hint mm-relation">按「啟動」後才會成為目前模型（<b>使用中</b>），總結/翻譯/對話才會用它。切換模型時會先停舊的再啟動新的。</p>' +
-    '<div id="mm-local" class="mm-box">載入中…</div>' +
-     '<details class="mm-details"><summary><b>4　下載新模型</b>（推薦清單 / 搜尋）</summary>' +
-    '<h4>推薦模型（不知道選哪個先用這些）</h4>' +
-    '<div id="mm-recommended" class="mm-box">載入中…</div>' +
+    '<div id="mm-local" class="mm-box">載入中…</div></section>' +
 
-    '<h4>搜尋更多模型</h4>' +
-    '<div class="row"><input id="mm-search" type="text" placeholder="輸入關鍵字，例如 qwen2.5、llama、phi（留空看熱門）">' +
+    '<section class="mm-tab-pane" data-mm-pane="recommend" hidden>' +
+    '<h4 class="mm-step"><span class="mm-step-no">4</span>推薦下載</h4>' +
+    '<p class="hint">不知道選哪個先用這些，gemma-4-E2B 為優先推薦。</p>' +
+    '<div id="mm-recommended" class="mm-box">載入中…</div></section>' +
+
+    '<section class="mm-tab-pane" data-mm-pane="search" hidden>' +
+    '<h4 class="mm-step"><span class="mm-step-no">5</span>搜尋下載</h4>' +
+    '<div class="row"><input id="mm-search" type="text" placeholder="輸入關鍵字，例如 gemma-4、llama（留空看熱門）">' +
     '<select id="mm-sort">' +
     '<option value="downloads">依下載量</option>' +
     '<option value="likes">依讚數</option>' +
     '<option value="lastModified">依最近更新</option></select>' +
     '<button id="mm-search-btn">搜尋</button></div>' +
     '<div id="mm-results" class="mm-box mm-scroll">尚未搜尋。</div>' +
-    '<div id="mm-files"></div>' +
+    '<div id="mm-files"></div></section>' +
 
-    '</details>' +
-     '<details class="mm-details"><summary><b>5　詳細資訊與進階設定</b>（路徑 / Ollama / token / port）</summary>' +
+    '<section class="mm-tab-pane" data-mm-pane="advanced" hidden>' +
+    '<h4 class="mm-step"><span class="mm-step-no">6</span>進階設定</h4>' +
     '<h4>顯示卡進階</h4>' +
     '<div class="row"><label>GPU layers</label>' +
     '<input id="mm-gpu-layers" type="number" min="0" max="999" style="width:80px" ' +
@@ -417,7 +444,7 @@ function buildPanel() {
     '<span class="hint">模型放幾層到顯示卡，預設 999＝全部（最快）；顯示卡記憶體不足時調小。</span></div>' +
     '<h4>Ollama 模型</h4>' +
     '<div class="row"><label>Ollama 模型名</label>' +
-    '<input id="mm-ollama-model" type="text" placeholder="例如 qwen2.5:7b">' +
+    '<input id="mm-ollama-model" type="text" placeholder="例如 gemma3:4b">' +
     '<button id="mm-ollama-start">pull / 啟動</button></div>' +
     '<p class="hint" id="mm-ollama-hint"></p>' +
 
@@ -445,14 +472,24 @@ function buildPanel() {
     '<p class="hint" id="mm-runtime-hint">還沒有 llama-server 也沒關係：按上面按鈕，' +
     '程式會從 llama.cpp 官方 GitHub Releases（ggml-org/llama.cpp，MIT 授權）下載固定版本 ' +
     'Windows CPU x64 包、驗證 SHA-256 後自動設定路徑，下載完就能按模型的「啟動」。' +
-    '也可以手動指定路徑，或改用 Ollama（https://ollama.com）。</p>' +
-    '</details>' +
+    '也可以手動指定路徑，或改用 Ollama（https://ollama.com）。</p></section>' +
     '<p class="hint mm-msg" id="mm-msg" role="status"></p>' +
     '</div>';
   document.body.appendChild(back);
   panel = back;
 
   $('#mm-close', back).addEventListener('click', () => { back.hidden = true; });
+  back.querySelectorAll('[data-mm-tab]').forEach(btn =>
+    btn.addEventListener('click', () => {
+      back.querySelectorAll('[data-mm-tab]').forEach(b => {
+        const on = b === btn;
+        b.classList.toggle('mm-tab-on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      back.querySelectorAll('[data-mm-pane]').forEach(pane => {
+        pane.hidden = pane.dataset.mmPane !== btn.dataset.mmTab;
+      });
+    }));
   back.addEventListener('click', (e) => { if (e.target === back) back.hidden = true; });
   $('#mm-vc-link', back).addEventListener('click', openVcDownload);
   $('#mm-copy-error', back).addEventListener('click', copyErrorDetail);
@@ -841,15 +878,10 @@ function renderRecommended() {
   const system = (lastStatus && lastStatus.system) || null;
   const gpus = (lastStatus && lastStatus.gpus) || detectedGpus;
   const verdicts = recommended.map(r => modelVerdict(r, system, gpus));
-  /* 最適合這台 = 可跑且分數最高、模型最大者 */
-  let bestIdx = -1, bestKey = -1;
-  verdicts.forEach((v, i) => {
-    if (v.level === 'no') return;
-    const key = v.score * 1e12 + (recommended[i].sizeBytesApprox || 0);
-    if (key > bestKey) { bestKey = key; bestIdx = i; }
-  });
+  /* 推薦順序即優先順序：第一個可跑的就是優先推薦（gemma-4-E2B） */
+  let bestIdx = verdicts.findIndex(v => v.level !== 'no');
   const badge = (v, i) => i === bestIdx
-    ? '<span class="mm-badge mm-badge-running">★ 最適合這台電腦</span>'
+    ? '<span class="mm-badge mm-badge-running">★ 優先推薦・最適合這台電腦</span>'
     : v.level === 'ok' ? '<span class="mm-badge mm-badge-downloaded">可以跑</span>'
     : v.level === 'tight' ? '<span class="mm-badge mm-badge-partial">勉強可跑</span>'
     : '<span class="mm-badge mm-badge-partial">不建議</span>';
@@ -938,38 +970,59 @@ async function supplementMmproj(model) {
     return false;
   }
 }
-/* 補下載缺少的輔助檔（視覺 mmproj + DFlash 加速），同資料夾配對。 */
+/* 補下載輔助檔：列出 repo 內全部輔助檔，使用者自行勾選要下載哪個；
+   系統只備註作用與建議（mmproj 視覺建議、MTP 優先、DFlash 備選二選一）。 */
 async function supplementAuxAll(model) {
   const repoId = model.repoId || decodeRepoFolder(model.repoFolder);
   if (!repoId) {
-    msg('無法從資料夾名還原 repo，無法補下載輔助檔；請用搜尋重新下載主模型（系統會標註建議下載的視覺/加速模型）。');
+    msg('無法從資料夾名還原 repo，無法補下載輔助檔；請用搜尋重新下載主模型（輔助檔可自行勾選）。');
     return false;
   }
   let pairs = [];
   try {
     const detail = await window.api.hfFiles({ repoId, token: prefs().hfToken || '' });
-    pairs = [
-      { type: 'mmproj', label: '輔助檔・視覺 mmproj', file: recommendedAux(detail.files, model.name, 'mmproj'), have: pairedMmproj(model) },
-      { type: 'dflash', label: '輔助檔・DFlash 加速草稿模型', file: recommendedAux(detail.files, model.name, 'dflash'), have: pairedDflash(model) },
-      { type: 'mtp', label: '輔助檔・MTP 加速草稿模型', file: recommendedAux(detail.files, model.name, 'mtp'), have: pairedMtp(model) }
-    ].filter(x => x.file && !x.have);
+    const hasMtp = detail.files.some(f => classifyModelFile(f.name).auxType === 'mtp');
+    pairs = detail.files
+      .filter(f => classifyModelFile(f.name).kind === 'aux')
+      .map(f => {
+        const type = classifyModelFile(f.name).auxType;
+        const rec = recommendedAux(detail.files, model.name, type);
+        const isRec = !!(rec && rec.name === f.name &&
+          !(type === 'dflash' && hasMtp && recommendedAux(detail.files, model.name, 'mtp')));
+        return { type, label: classifyModelFile(f.name).label, file: f,
+          recommended: isRec, hasMtp,
+          have: type === 'mmproj' ? pairedMmproj(model)
+            : type === 'dflash' ? pairedDflash(model)
+            : type === 'mtp' ? pairedMtp(model) : null };
+      });
   } catch (e) {
     msg('查詢輔助檔失敗：' + errText(e));
     return false;
   }
   if (!pairs.length) {
-    msg('這個 repo 沒有可補下載的 mmproj/dflash/mtp 輔助檔，或輔助檔都已配對。');
+    msg('這個 repo 沒有輔助檔可補下載。');
     return false;
   }
-  const ok = await B.showModal('補下載輔助檔',
-    '<p>主模型 <b>' + esc(model.name) + '</b> 將配對下載：</p><p>' +
-    pairs.map(x => '★ 建議下載・' + esc(x.label) + '：<b>' + esc(x.file.name) + '</b>（' +
-      fmtBytes(x.file.size) + '，' + esc(auxRecommendReason(x.file, model.name, x.type)) + '）').join('<br>') +
+  const ok = await B.showModal('補下載輔助檔（自行勾選）',
+    '<p>主模型 <b>' + esc(model.name) + '</b>。勾選你要下載的輔助檔，不勾就不下載：</p><p>' +
+    pairs.map((x, i) => '<label><input type="checkbox" data-aux-sup="' + i + '"> ' +
+      (x.recommended ? '★ 建議下載・' : '') + esc(x.label) + '：<b>' + esc(x.file.name) +
+      '</b>（' + fmtBytes(x.file.size) + '，' + esc(auxPriorityNote(x.type, x.hasMtp)) +
+      (x.recommended ? '，' + esc(auxRecommendReason(x.file, model.name, x.type)) : '') +
+      (isTinyAux(x.file) ? '，太小疑似不適用' : '') +
+      (x.have ? '，同資料夾已有同類輔助檔' : '') + '）</label><br>').join('') +
     '</p><p class="hint">輔助檔不能單獨啟動，會存到主模型同一資料夾，下載後請在已下載清單自行挑選使用' +
-    '（mmproj 提供視覺、dflash/mtp 提供推測解碼加速，會多佔記憶體）。</p>', '補下載');
+    '（mmproj 提供視覺、MTP 優先加速、DFlash 為備選，MTP 與 DFlash 選一種就好，會多佔記憶體）。</p>',
+    '下載勾選的輔助檔', () => {
+      document.querySelectorAll('[data-aux-sup]').forEach(cb => cb.addEventListener('change', () => {
+        pairs[Number(cb.dataset.auxSup)].chosen = cb.checked;
+      }));
+    });
   if (!ok) return false;
+  const chosen = pairs.filter(x => x.chosen);
+  if (!chosen.length) { msg('沒有勾選任何輔助檔，未下載。'); return false; }
   let done = 0;
-  for (const x of pairs) {
+  for (const x of chosen) {
     try {
       await runDownload(repoId, x.file.name, dirOfPath(model.path));
       done++;
@@ -1017,9 +1070,7 @@ function auxSelectHtml(m, i) {
   const visionOpts = auxOptions(m, ['mmproj']);
   const accelOpts = auxOptions(m, ['dflash','mtp']);
   const recVision = recommendedAux(visionOpts, m.name, 'mmproj');
-  const recAccel = [recommendedAux(accelOpts, m.name, 'dflash'),
-    recommendedAux(accelOpts, m.name, 'mtp')].filter(Boolean)
-    .sort((a, b) => (isTinyAux(a) - isTinyAux(b)))[0] || null;
+  const recAccel = recommendedAccel(accelOpts, m.name);
   const opt = (list, cur, rec, isAccel) => '<option value="">不使用</option>' + list.map(x =>
     '<option value="' + esc(x.path) + '"' + (cur === x.path ? ' selected' : '') + '>' +
     (rec && x.path === rec.path ? '★ 建議・' : '') +
@@ -1027,12 +1078,23 @@ function auxSelectHtml(m, i) {
     (isTinyAux(x) ? '，太小疑似不適用'
       : isAccel && !auxApplicableUi(x.name, m.name, x.size)
         ? '，與主模型家族不對應，啟動時會略過' : '') + '）</option>').join('');
-  return '<br><label class="hint">視覺模型 <select data-aux-vision="' + i + '">' +
+  const recAccelType = recAccel ? classifyModelFile(recAccel.name).auxType : '';
+  return '<div class="mm-aux-select">' +
+    '<label class="hint">視覺模型 <select data-aux-vision="' + i + '">' +
     opt(visionOpts, ch.mmprojPath, recVision) + '</select></label>' +
-    ' <label class="hint">加速模型 <select data-aux-accel="' + i + '">' +
+    '<span class="hint">' + (recVision
+      ? '★ 建議使用視覺模型：' + esc(recVision.name) + '（' +
+        esc(auxRecommendReason(recVision, m.name, 'mmproj')) + '）'
+      : '視覺模型：尚無可建議的 mmproj，可到搜尋下載自行勾選') + '</span>' +
+    '<label class="hint">加速模型 <select data-aux-accel="' + i + '">' +
     (hasBuiltinMtp(m.name) ? '<option value="__builtin__"' + (ch.draftPath === '__builtin__' ? ' selected' : '') + '>內建 MTP</option>' : '') +
     opt(accelOpts, ch.draftPath, recAccel, true) + '</select></label>' +
-    ' <span class="hint">★ 為系統建議，自行挑選，不自動配對</span>';
+    '<span class="hint">' + (recAccel
+      ? '★ 建議使用加速模型：' + esc(recAccel.name) + '（' +
+        (recAccelType === 'mtp' ? 'MTP 優先，較穩省記憶體' : 'DFlash 備選') +
+        '；MTP 與 DFlash 選一種就好）'
+      : '加速模型：尚無可建議的 MTP/DFlash，可到搜尋下載自行勾選（MTP 優先）') +
+    '。自行挑選，不自動配對。</span></div>';
 }
 function renderLocal() {
   const box = $('#mm-local', panel);
@@ -1169,37 +1231,53 @@ async function showFiles(result) {
       box.innerHTML = '<p class="hint">' + esc(result.id) + ' 內沒有 .gguf 檔案。</p>';
       return;
     }
-    /* 主模型與輔助檔分開：主模型在前可選，輔助檔在後不可選，
-       預設選推薦主模型（Q4_K_M 優先），不再預設選到第一個輔助檔。 */
+    /* 主模型單選、輔助檔多選勾選：依所選主模型標註建議，
+       使用者自行決定下載哪個輔助檔，不預勾。 */
     const indexed = detail.files.map((f, i) => ({ f, i, cls: classifyModelFile(f.name) }));
     const mains = indexed.filter(x => x.cls.kind === 'main');
     const auxes = indexed.filter(x => x.cls.kind === 'aux');
     const preferred = mains.find(x => quantInfo(x.f.quant || x.f.name).tag === 'Q4_K_M') ||
       mains[0] || null;
+    const hasMtpFile = auxes.some(x => x.cls.auxType === 'mtp');
+    const auxMark = (x, mainName) => {
+      const rec = recommendedAux(detail.files, mainName, x.cls.auxType);
+      const isRec = !!(rec && rec.name === x.f.name &&
+        !(x.cls.auxType === 'dflash' && hasMtpFile &&
+          recommendedAux(detail.files, mainName, 'mtp')));
+      return (isRec ? '★ 建議下載・' : '') + auxPriorityNote(x.cls.auxType, hasMtpFile) +
+        (isRec ? '（' + auxRecommendReason(x.f, mainName, x.cls.auxType) + '）' : '') +
+        (isTinyAux(x.f) ? '，太小疑似不適用' : '');
+    };
     const fileOpt = (x) => {
       const isMain = x.cls.kind === 'main';
       const on = preferred && x.i === preferred.i;
       return '<label class="mm-file-opt' + (on ? ' mm-file-on' : '') +
         (isMain ? '' : ' mm-file-aux') + '">' +
-        '<input type="radio" name="mm-file-radio" value="' + x.i + '"' +
-        (on ? ' checked' : '') + (isMain ? '' : ' disabled') + '>' +
+        (isMain
+          ? '<input type="radio" name="mm-file-radio" value="' + x.i + '"' +
+            (on ? ' checked' : '') + '>'
+          : '<input type="checkbox" name="mm-aux-check" value="' + x.i + '">') +
         '<span class="mm-file-meta"><b>' + esc(x.f.name) + '</b> ' +
         '<span class="mm-badge' + (isMain ? ' mm-badge-downloaded' : ' mm-badge-partial') + '">' +
-        esc(isMain ? '主模型' : '輔助檔・不可單獨下載') + '</span>' +
-        '<small>' + esc(modelFileNote(x.f)) + '</small></span>' +
+        esc(isMain ? '主模型' : '輔助檔・可勾選下載') + '</span>' +
+        '<small>' + esc(modelFileNote(x.f)) + '</small>' +
+        (isMain ? '' : '<small data-aux-mark="' + x.i + '">' +
+          esc(preferred ? auxMark(x, preferred.f.name) : auxPriorityNote(x.cls.auxType, hasMtpFile)) +
+          '</small>') + '</span>' +
         '<b>' + fmtBytes(x.f.size) + '</b></label>';
     };
     box.innerHTML =
       '<h4>選擇檔案</h4>' +
       '<p class="hint">量化怎麼選：數字越大通常精度越高，檔案與記憶體也越大。' +
       'Q4_K_M 大小與品質平衡、一般最推薦；Q8_0／BF16 接近原始品質但很吃記憶體；' +
-      'Q2／Q3／IQ2 省空間但品質下降較明顯。輔助檔（mmproj／dflash／mtp）的量化只代表輔助檔本身，' +
-      '不代表主模型品質，請選主模型下載。</p>' +
+      'Q2／Q3／IQ2 省空間但品質下降較明顯。輔助檔（mmproj 視覺／mtp 加速優先／dflash 備選加速，' +
+      'MTP 與 DFlash 選一種就好）的量化只代表輔助檔本身，不代表主模型品質；' +
+      '先選主模型，再自行勾選要一起下載的輔助檔（★ 為建議，不勾就不下載）。</p>' +
       (mains.length
         ? '<h5 class="mm-file-group">主模型（可獨立下載啟動）</h5>' + mains.map(fileOpt).join('')
         : '<p class="hint">這個 repo 沒有可獨立啟動的主模型檔案，只有輔助檔，無法下載使用。</p>') +
       (auxes.length
-        ? '<h5 class="mm-file-group">輔助檔案（不能單獨使用，不需手動選）</h5>' +
+        ? '<h5 class="mm-file-group">輔助檔案（自行勾選要下載的，★ 為建議）</h5>' +
           auxes.map(fileOpt).join('')
         : '') +
       '<select id="mm-file-select" hidden aria-hidden="true" tabindex="-1">' +
@@ -1210,22 +1288,35 @@ async function showFiles(result) {
         '・' + esc(x.cls.label) + '）</option>').join('') +
       '</select>' +
       '<div class="row"><button class="mm-btn-primary" id="mm-file-download"' +
-      (mains.length ? '' : ' disabled') + '>下載選取的主模型</button></div>' +
+      (mains.length ? '' : ' disabled') + '>下載選取的主模型＋已勾選輔助檔</button></div>' +
       '<p class="hint">授權：' + esc(detail.license || result.license || '未標示') +
       (detail.gated ? '・需同意授權 + HF token' : '') +
       '・下載可取消，取消後保留進度，下次自動續傳。</p>';
     box.querySelectorAll('input[name="mm-file-radio"]').forEach(radio => {
       radio.addEventListener('change', () => {
         $('#mm-file-select', box).value = radio.value;
+        const mainName = detail.files[Number(radio.value)].name;
+        box.querySelectorAll('[data-aux-mark]').forEach(el => {
+          const x = indexed[Number(el.dataset.auxMark)];
+          el.textContent = auxMark(x, mainName);
+        });
         box.querySelectorAll('.mm-file-opt').forEach(el =>
           el.classList.toggle('mm-file-on',
             el.querySelector('input').checked));
       });
     });
+    box.querySelectorAll('input[name="mm-aux-check"]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        cb.closest('.mm-file-opt').classList.toggle('mm-file-on', cb.checked);
+      });
+    });
     $('#mm-file-download', box).addEventListener('click', () => {
       const f = detail.files[Number($('#mm-file-select', box).value)];
+      const auxFiles = Array.from(box.querySelectorAll('input[name="mm-aux-check"]:checked'))
+        .map(cb => detail.files[Number(cb.value)].name);
       downloadWithConfirm(detail.id || result.id, f.name,
-        { sizeBytesApprox: f.size, license: detail.license || result.license, gated: detail.gated });
+        { sizeBytesApprox: f.size, license: detail.license || result.license,
+          gated: detail.gated, auxFiles });
     });
   } catch (e) {
     box.innerHTML = '<p class="hint">讀取檔案列表失敗：' + esc(errText(e)) + '</p>';
@@ -1249,12 +1340,17 @@ async function downloadWithConfirm(repoId, fileName, known) {
     if (f && f.size) { size = f.size; exact = true; }
     license = detail.license || license;
     gated = detail.gated;
+    const hasMtp = detail.files.some(f => classifyModelFile(f.name).auxType === 'mtp');
     auxPairs = detail.files.filter(f => classifyModelFile(f.name).kind === 'aux')
       .map(f => ({ type: classifyModelFile(f.name).auxType,
-        label: classifyModelFile(f.name).label, file: f }));
+        label: classifyModelFile(f.name).label, file: f, hasMtp,
+        chosen: !!((known && known.auxFiles) || []).includes(f.name) }));
     for (const t of ['mmproj', 'dflash', 'mtp']) {
       const rec = recommendedAux(detail.files, fileName, t);
-      if (rec) auxPairs.forEach(x => { if (x.file.name === rec.name) x.recommended = true; });
+      /* MTP 優先：有 MTP 建議時 DFlash 只標備選，不標 ★ 建議下載 */
+      if (rec && !(t === 'dflash' && hasMtp &&
+          recommendedAux(detail.files, fileName, 'mtp')))
+        auxPairs.forEach(x => { if (x.file.name === rec.name) x.recommended = true; });
     }
   } catch (e) { /* 用約略值，確認框註明 */ }
   const ok = await B.showModal('下載模型確認',
@@ -1263,17 +1359,22 @@ async function downloadWithConfirm(repoId, fileName, known) {
     '<br>授權：' + esc(license || '未標示（請到模型頁確認）') +
     (gated ? '<br>gated 模型：需已在 HuggingFace 同意授權且填 HF token，否則會下載失敗。' : '') +
     '<br>存到：' + esc(prefs().modelDir || effectiveDir || '預設模型資料夾') +
-    (auxPairs.length ? '<br>自行挑選要下載的視覺/加速輔助檔（★ 為系統建議下載，不勾就不下載）：<br>' +
+    (auxPairs.length ? '<br>自行挑選要下載的輔助檔（★ 為建議，不勾就不下載；' +
+      'mmproj 是視覺模型、MTP 是優先建議的加速、DFlash 是備選加速，MTP 與 DFlash 選一種就好）：<br>' +
       auxPairs.map((x, i) => '<label><input type="checkbox" data-aux-dl="' + i + '"> ' +
         (x.recommended ? '★ 建議下載・' : '') +
-        esc(x.label) + '：' + esc(x.file.name) + '（' + fmtBytes(x.file.size) +
+        esc(x.label) + '：' + esc(x.file.name) + '（' + fmtBytes(x.file.size) + '，' +
+        esc(auxPriorityNote(x.type, x.hasMtp)) +
         (x.recommended ? '，' + esc(auxRecommendReason(x.file, fileName, x.type)) : '') +
         (isTinyAux(x.file) ? '，太小疑似不適用' : '') + '）</label><br>').join('') : '') + '</p>' +
     '<p class="hint">下載可取消，取消後保留 .part 檔，下次下載自動續傳。</p>',
     '開始下載', () => {
-      document.querySelectorAll('[data-aux-dl]').forEach(cb => cb.addEventListener('change', () => {
-        auxPairs[Number(cb.dataset.auxDl)].chosen = cb.checked;
-      }));
+      document.querySelectorAll('[data-aux-dl]').forEach(cb => {
+        cb.checked = !!auxPairs[Number(cb.dataset.auxDl)].chosen;
+        cb.addEventListener('change', () => {
+          auxPairs[Number(cb.dataset.auxDl)].chosen = cb.checked;
+        });
+      });
     });
   if (!ok) return;
   auxPairs = auxPairs.filter(x => x.chosen);
@@ -1593,5 +1694,5 @@ window.addEventListener('model-inference-changed', (e) => {
   if (panel && !panel.hidden) refreshStatus();
 });
 window.ModelManagerUI = { openPanel, refreshAll,
-  _test: { isVisionModel, pairedMmproj, pairedDflash, pairedMtp, hasBuiltinMtp, mmprojState, classifyModelFile, isAuxModelFile, quantInfo, modelFileNote, pickAuxPair, recommendedAux, auxRecommendReason, isTinyAux, auxSelectHtml, errText, needsVcHelp, modelVerdict, specsSummary,
+  _test: { isVisionModel, pairedMmproj, pairedDflash, pairedMtp, hasBuiltinMtp, mmprojState, classifyModelFile, isAuxModelFile, quantInfo, modelFileNote, pickAuxPair, recommendedAux, recommendedAccel, auxPriorityNote, auxRecommendReason, isTinyAux, auxSelectHtml, errText, needsVcHelp, modelVerdict, specsSummary,
     VC_REDIST_URL, showVcHelp, showErrorDetail } };

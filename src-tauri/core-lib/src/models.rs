@@ -554,36 +554,20 @@ pub fn aux_llama_args(
 pub fn recommended_json() -> Value {
     json!([
         {
-            "repoId": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
-            "fileName": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "label": "Qwen2.5 1.5B Instruct（Q4_K_M）",
-            "sizeBytesApprox": 1_000_000_000u64, "ramGb": 4, "license": "apache-2.0",
-            "ollamaModel": "qwen2.5:1.5b",
-            "note": "最輕量，舊電腦也能跑；總結品質普通，適合先試流程。"
+            "repoId": "unsloth/gemma-4-E2B-it-GGUF",
+            "fileName": "gemma-4-E2B-it-Q3_K_M.gguf",
+            "label": "gemma-4-E2B（Q3_K_M）★ 優先推薦",
+            "sizeBytesApprox": 2_400_000_000u64, "ramGb": 8, "license": "apache-2.0",
+            "ollamaModel": "",
+            "note": "優先推薦主力：夠用、速度與品質平衡，繁中總結/翻譯好用；可自行勾選下載 mmproj 視覺與 MTP 加速輔助檔（MTP 優先，DFlash 為備選，二選一即可）。"
         },
         {
-            "repoId": "Qwen/Qwen2.5-3B-Instruct-GGUF",
-            "fileName": "qwen2.5-3b-instruct-q4_k_m.gguf",
-            "label": "Qwen2.5 3B Instruct（Q4_K_M）",
-            "sizeBytesApprox": 2_000_000_000u64, "ramGb": 8, "license": "qwen-research",
-            "ollamaModel": "qwen2.5:3b",
-            "note": "速度與品質平衡，繁中表現不錯；授權為 Qwen Research（非商用條款，下載前請確認）。"
-        },
-        {
-            "repoId": "bartowski/Qwen2.5-7B-Instruct-GGUF",
-            "fileName": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
-            "label": "Qwen2.5 7B Instruct（Q4_K_M）",
-            "sizeBytesApprox": 4_700_000_000u64, "ramGb": 16, "license": "apache-2.0",
-            "ollamaModel": "qwen2.5:7b",
-            "note": "推薦主力：繁中總結/翻譯品質明顯較好；8GB 記憶體可跑但較慢。"
-        },
-        {
-            "repoId": "bartowski/Phi-3.5-mini-instruct-GGUF",
-            "fileName": "Phi-3.5-mini-instruct-Q4_K_M.gguf",
-            "label": "Phi-3.5 mini Instruct（Q4_K_M）",
-            "sizeBytesApprox": 2_400_000_000u64, "ramGb": 8, "license": "mit",
-            "ollamaModel": "phi3.5",
-            "note": "MIT 授權、英文推理強；繁中略遜 Qwen 系列。"
+            "repoId": "unsloth/gemma-4-26B-A4B-it-GGUF",
+            "fileName": "gemma-4-26B-A4B-it-UD-Q3_K_M.gguf",
+            "label": "gemma-4-26B-A4B（UD-Q3_K_M）高品質",
+            "sizeBytesApprox": 11_900_000_000u64, "ramGb": 24, "license": "apache-2.0",
+            "ollamaModel": "",
+            "note": "高品質選項：檔案與記憶體需求大，適合顯存/記憶體充足的電腦；一般使用先選上方 gemma-4-E2B 即可。輔助檔同樣自行勾選，MTP 優先、DFlash 備選。"
         }
     ])
 }
@@ -2715,7 +2699,9 @@ mod tests {
         assert!(!valid_repo_id("../etc/passwd"));
         assert!(valid_file_name("a/b-q4_k_m.gguf"));
         assert!(!valid_file_name("../x.gguf"));
-        assert_eq!(recommended_json().as_array().unwrap().len(), 4);
+        assert_eq!(recommended_json().as_array().unwrap().len(), 2);
+        assert!(recommended_json()[0]["label"].as_str().unwrap().contains("gemma-4-E2B"));
+        assert!(!recommended_json().to_string().contains("Qwen"));
         assert!(!redact_token("hf_abcdefgh12345678", "").contains("abcdefgh"));
     }
 

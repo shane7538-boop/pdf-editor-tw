@@ -88,13 +88,14 @@ function jsonRes(res, status, obj) {
   ok(MM.validFileName('a/b-q4_k_m.gguf') && !MM.validFileName('../x.gguf') &&
      !MM.validFileName('x.bin') && !MM.validFileName('/abs/x.gguf'),
     '檔名安全檢查');
-  ok(MM.RECOMMENDED.length >= 3 && MM.RECOMMENDED.length <= 4 &&
+  ok(MM.RECOMMENDED.length >= 1 && MM.RECOMMENDED.length <= 4 &&
      MM.RECOMMENDED.every(r => MM.validRepoId(r.repoId) && MM.validFileName(r.fileName) &&
        r.sizeBytesApprox > 0 && r.ramGb > 0 && r.license),
-    '推薦清單 3-4 個、repo/檔名/大小/記憶體/授權齊全');
-  ok(MM.RECOMMENDED.some(r => /Qwen2\.5 3B/.test(r.label)) &&
-     MM.RECOMMENDED.some(r => /Qwen2\.5 7B/.test(r.label)),
-    '推薦清單含 Qwen2.5 3B/7B Q4_K_M');
+    '推薦清單 repo/檔名/大小/記憶體/授權齊全');
+  ok(/gemma-4-E2B/.test(MM.RECOMMENDED[0].label) &&
+     MM.RECOMMENDED[0].fileName === 'gemma-4-E2B-it-Q3_K_M.gguf' &&
+     !MM.RECOMMENDED.some(r => /qwen|phi/i.test(r.label + r.repoId)),
+    '推薦清單 gemma-4-E2B 優先、無舊 Qwen/Phi 推薦');
   ok(!MM.redactToken('token is ' + TOKEN, TOKEN).includes(TOKEN),
     'HF token 遮罩');
 

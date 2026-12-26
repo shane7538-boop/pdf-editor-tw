@@ -26,4 +26,13 @@ ok(T.recommendedAux(files,main,'mtp').name.includes('mtp'),'MTP 建議判定');
 ok(!T.recommendedAux([{name:'dflash-x-Q4_K_M.gguf',size:3e6}],main,'dflash'),'太小不標建議');
 ok(T.isTinyAux({size:3e6}) && !T.isTinyAux({size:900e6}),'太小判定 50MB');
 ok(/同量化|Q4_K_M|F16/.test(T.auxRecommendReason(files[2],main,'dflash')),'建議理由文字');
+ok(T.recommendedAccel(files,main).name.includes('mtp'),'加速建議 MTP 優先於 DFlash');
+ok(T.auxPriorityNote('mtp',true).includes('優先建議'),'MTP 標優先建議');
+ok(T.auxPriorityNote('dflash',true).includes('備選') && T.auxPriorityNote('dflash',true).includes('二選一'),'DFlash 標備選二選一');
+ok(T.auxPriorityNote('mmproj',true).includes('視覺'),'mmproj 標視覺建議');
+ok(src.includes('name="mm-aux-check"') && !src.includes('不需手動選') && !src.includes('不可單獨下載'),'輔助檔可自行勾選下載');
+ok(src.includes('data-mm-tab="recommend"') && src.includes('data-mm-tab="search"') &&
+   src.includes('data-mm-pane="recommend"') && src.includes('data-mm-pane="search"'),'設定頁籤推薦/搜尋分開');
+ok(src.includes('建議使用視覺模型') && src.includes('建議使用加速模型'),'我的模型視覺/加速都顯示建議');
+ok(src.includes('gemma-4-E2B 為優先推薦') && !src.includes('Qwen2.5 等'),'推薦頁 gemma-4-E2B 優先');
 console.log('aux-recommend',n,'passed');
