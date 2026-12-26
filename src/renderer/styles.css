@@ -1340,3 +1340,39 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .mm-aux-select select{max-width:min(620px,calc(100vw - 180px));min-width:0}
 .mm-file-aux{opacity:1;cursor:pointer}
 .mm-file-aux input{cursor:pointer}
+
+/* 我的模型卡片新排版（wang 2026-12-26 同意設計圖）：
+   名稱一整行、來源淡色第二行、右上大小＋輔助檔小標籤；
+   輔助檔獨立一區，三列對齊；底部左補下載、右刪除模型＋啟動。 */
+.mm-item{display:block;padding:18px 20px}
+.mm-card-head{display:flex;align-items:flex-start;gap:12px}
+.mm-card-head .mm-badge{flex:none;margin-top:3px}
+.mm-card-title{flex:1;min-width:0}
+.mm-card-title b{display:block;font-size:16px;line-height:1.35;word-break:break-word}
+.mm-card-repo{display:block;margin-top:3px;font-size:12.5px}
+.mm-card-meta{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:7px}
+.mm-card-size{color:var(--muted);font-size:13px;white-space:nowrap}
+.mm-aux-pill{border:1px solid #2e9e4f;color:#2e9e4f;border-radius:999px;
+  padding:3px 12px;font-size:12px;white-space:nowrap}
+.mm-aux-pill-warn{border-color:#c62828;color:#c62828;white-space:normal;text-align:right}
+.mm-aux-select{display:block;margin-top:16px;padding-top:14px;
+  border-top:1px solid var(--border)}
+.mm-aux-head{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.mm-aux-head b{font-size:14.5px}
+.mm-aux-row{display:grid;grid-template-columns:104px minmax(0,1fr) 92px;
+  align-items:center;column-gap:14px;row-gap:6px;margin-bottom:14px;max-width:none}
+.mm-aux-label{font-size:14px;white-space:nowrap}
+.mm-aux-select select{width:100%;max-width:none;min-width:0;min-height:42px;
+  border-radius:10px;padding:8px 12px;font-size:14px}
+.mm-aux-row .mm-btn-danger{min-height:42px}
+.mm-aux-hint{grid-column:2;font-size:12.5px;line-height:1.5}
+.mm-card-foot{display:flex;align-items:center;justify-content:space-between;
+  gap:12px;flex-wrap:wrap;margin-top:4px;padding-top:16px;
+  border-top:1px solid var(--border)}
+.mm-card-foot-left,.mm-card-foot-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mm-card-foot .mm-btn-primary{min-width:128px}
+@media (max-width:700px){
+  .mm-card-head{flex-wrap:wrap}
+  .mm-card-meta{align-items:flex-start}
+  .mm-aux-row{grid-template-columns:84px minmax(0,1fr) 76px;column-gap:10px}
+}
