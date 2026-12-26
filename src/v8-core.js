@@ -166,7 +166,7 @@
       S('llmApiBaseUrl', 'API base URL', 'text', 'https://api.openai.com/v1', null, { group: '引擎', engine: 'api' }),
       S('llmApiModel', 'API 模型名', 'text', '', null, { group: '引擎', engine: 'api' }),
       S('llmApiKey', 'API 金鑰（只存本機設定檔）', 'password', '', null, { group: '引擎', engine: 'api' }),
-      S('llmTargetLang', '總結/翻譯目標語言', 'select', 'zh-TW', [['zh-TW', '繁體中文（台灣用語）'], ['zh-CN', '簡體中文'], ['en', '英文'], ['ja', '日文'], ['ko', '韓文'], ['vi', '越南文'], ['th', '泰文'], ['id', '印尼文'], ['fr', '法文'], ['de', '德文'], ['es', '西班牙文']], { group: '回答設定' }),
+      S('llmTargetLang', '總結/翻譯目標語言', 'select', 'zh-TW', [['zh-TW', '繁體中文（台灣用語）'], ['zh-CN', '簡體中文'], ['en', '英文'], ['ja', '日文'], ['ko', '韓文'], ['vi', '越南文'], ['th', '泰文'], ['id', '印尼文'], ['fr', '法文'], ['de', '德文'], ['es', '西班牙文'], ['ru', '俄文']], { group: '回答設定' }),
       S('llmChunkChars', '長文件每段字數上限', 'number', 6000, null, { group: '回答設定' }),
       S('llmStream', '串流輸出（邊產生邊顯示）', 'checkbox', true, null, { group: '回答設定' }),
       S('searchApiUrl', '搜尋 API URL（空白=免金鑰公開搜尋，可含 {q}）', 'text', '', null, { group: '上網搜尋（AI 查證用）' }),
