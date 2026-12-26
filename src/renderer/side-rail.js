@@ -126,9 +126,11 @@
     overlay.innerHTML =
       '<div id="rail-settings-box" role="dialog" aria-label="左側選單設定">' +
       '<h3>左側選單設定</h3>' +
-      '<p class="hint">勾選要顯示的，拖曳 ≡ 調整順序；點選一列後可用下方按鍵推到最上或最下。沒勾選的收進「更多」。</p>' +
+      '<p class="hint">勾選要顯示的，拖曳 ≡ 調整順序；點選一列後可用下方按鍵往上/往下移一格，或推到最上/最下。沒勾選的收進「更多」。</p>' +
       '<div id="rail-set-list">' + rowsHtml + '</div>' +
       '<div class="rail-set-actions">' +
+      '<button type="button" id="rail-set-up">往上</button>' +
+      '<button type="button" id="rail-set-down">往下</button>' +
       '<button type="button" id="rail-set-top">推到最上面</button>' +
       '<button type="button" id="rail-set-bottom">推到最下面</button>' +
       '<span class="rail-set-spacer"></span>' +
@@ -159,7 +161,36 @@
       });
       r.addEventListener('dragstart', function (e) {
         r.classList.add('rail-set-dragging');
-        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          try { e.dataTransfer.setData('text/plain', r.dataset.railRow); } catch (err) { /* WebView2 需要 setData 才允許拖曳，否則禁止游標 */ }
+        }
+      });
+      /* 指標拖曳（≡ 把手）：不依賴 HTML5 drag，WebView2 也能拖 */
+      var handle = r.querySelector('.rail-set-drag');
+      handle.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        r.classList.add('rail-set-dragging');
+        function onMove(ev) {
+          var rows = Array.prototype.slice.call(list.querySelectorAll('.rail-set-row'));
+          for (var i = 0; i < rows.length; i++) {
+            if (rows[i] === r) continue;
+            var rect = rows[i].getBoundingClientRect();
+            if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+              var after = (ev.clientY - rect.top) > rect.height / 2;
+              list.insertBefore(r, after ? rows[i].nextSibling : rows[i]);
+              break;
+            }
+          }
+        }
+        function onUp() {
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          r.classList.remove('rail-set-dragging');
+          syncFromDom();
+        }
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
       });
       r.addEventListener('dragend', function () {
         r.classList.remove('rail-set-dragging');
@@ -167,6 +198,7 @@
       });
       r.addEventListener('dragover', function (e) {
         e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
         var dragging = list.querySelector('.rail-set-dragging');
         if (!dragging || dragging === r) return;
         var rect = r.getBoundingClientRect();
@@ -175,6 +207,16 @@
       });
     });
     list.addEventListener('change', syncFromDom);
+    overlay.querySelector('#rail-set-up').addEventListener('click', function () {
+      if (!selected || !selected.previousElementSibling) return;
+      list.insertBefore(selected, selected.previousElementSibling);
+      syncFromDom();
+    });
+    overlay.querySelector('#rail-set-down').addEventListener('click', function () {
+      if (!selected || !selected.nextElementSibling) return;
+      list.insertBefore(selected.nextElementSibling, selected);
+      syncFromDom();
+    });
     overlay.querySelector('#rail-set-top').addEventListener('click', function () {
       if (!selected) return;
       list.insertBefore(selected, list.firstChild);
