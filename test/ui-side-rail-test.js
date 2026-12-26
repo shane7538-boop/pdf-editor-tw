@@ -65,6 +65,23 @@ app.whenReady().then(async () => {
     third.dispatchEvent(new DragEvent('dragover',{bubbles:true,clientY:r.bottom-1}));
     first.dispatchEvent(new DragEvent('dragend',{bubbles:true}));
     return list.querySelector('.rail-set-row').dataset.railRow!==first.dataset.railRow;})()`), '拖曳排序改變順序');
+  // 往上/往下移一格
+  await click('[data-rail-row="search"]');
+  const idx0 = await ev(`window.__sideRail.getState().order.indexOf('search')`);
+  await click('#rail-set-up');
+  ok(await ev(`window.__sideRail.getState().order.indexOf('search')`) === idx0 - 1, '往上移一格');
+  await click('#rail-set-down');
+  ok(await ev(`window.__sideRail.getState().order.indexOf('search')`) === idx0, '往下移一格');
+  // 指標拖曳 ≡ 把手
+  ok(await ev(`(()=>{const list=document.getElementById('rail-set-list');
+    const rows=[...list.querySelectorAll('.rail-set-row')];
+    const first=rows[0], third=rows[2];
+    const h=first.querySelector('.rail-set-drag');
+    h.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+    const r=third.getBoundingClientRect();
+    document.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientY:r.bottom-1}));
+    document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+    return list.querySelector('.rail-set-row').dataset.railRow!==first.dataset.railRow;})()`), '指標拖曳把手排序');
   await click('#rail-set-done');
   ok(await ev(`!document.getElementById('rail-settings-box') &&
     !!localStorage.getItem('sideRailCustom')`), '完成關閉且設定已保存');
