@@ -5313,12 +5313,20 @@ function pageDimsOf(pi) {
 }
 /* 圖片完整落在頁面內：寬高都限 80% 頁面、等比例縮小，位置夾限不超出頁邊。
    整頁快照貼上時舊版只限寬 320、高不設限且中心貼上，上下超出頁面被裁切。 */
-function fitImageInPage(nw, nh, dims, cx, cy) {
+function fitImageInPage(nw, nh, dims, cx, cy, vis) {
   nw = nw || 320; nh = nh || 240;
-  const scaleF = Math.min(320 / nw, (dims.w * 0.8) / nw, (dims.h * 0.8) / nh, 1);
+  /* vis：目前可見區（PDF 座標）。放大檢視時只夾頁面不夠，
+     圖片比畫面大，上下/左右超出可見區看起來被裁切（wang 實機回報）。 */
+  const limits = [320 / nw, (dims.w * 0.8) / nw, (dims.h * 0.8) / nh, 1];
+  if (vis && vis.w > 10 && vis.h > 10) limits.push((vis.w * 0.9) / nw, (vis.h * 0.9) / nh);
+  const scaleF = Math.min(...limits);
   const w = Math.max(1, nw * scaleF), h = Math.max(1, nh * scaleF);
-  const x = Math.max(0, Math.min(Math.max(0, dims.w - w), cx - w / 2));
-  const y = Math.max(0, Math.min(Math.max(0, dims.h - h), cy - h / 2));
+  let x = Math.max(0, Math.min(Math.max(0, dims.w - w), cx - w / 2));
+  let y = Math.max(0, Math.min(Math.max(0, dims.h - h), cy - h / 2));
+  if (vis && vis.w > w && vis.h > h) {
+    x = Math.max(vis.x, Math.min(vis.x + vis.w - w, x));
+    y = Math.max(vis.y, Math.min(vis.y + vis.h - h, y));
+  }
   return { x, y, w, h };
 }
 function clampPlacedInPage(w, h, dims, cx, cy) {
@@ -5334,18 +5342,25 @@ async function pasteClipboardAt(pageIdx, px, py) {
   const pi = pageIdx == null ? current : pageIdx;
   const page = pages[pi]; const dims = (page.blank || page.imageDataUrl ? { w: page.w, h: page.h } : (sources[page.src] && sources[page.src].dims[page.srcIndex])) || curDims || { w: 595, h: 842 };
   let cx = px == null ? dims.w / 2 : px, cy = py == null ? dims.h / 2 : py;
-  if (px == null && pi === current) {
-    /* Ctrl+V 無指定位置：貼在目前可見區中心，不是頁面中心。
-       放大檢視時貼頁面中心，圖片與控制點可能整塊落在畫面外。 */
+  let vis = null;
+  if (pi === current) {
+    /* 目前可見區（PDF 座標）：貼上尺寸與位置都夾在可見區內，
+       放大檢視時圖片不超出畫面被裁切。 */
     const ov = $('#overlay'), wrap = $('#viewer-wrap');
     if (ov && wrap) {
       const r = ov.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
       const l = Math.max(r.left, wr.left), rr = Math.min(r.right, wr.right);
       const t = Math.max(r.top, wr.top), bb = Math.min(r.bottom, wr.bottom);
       if (rr - l > 40 && bb - t > 40) {
-        const pv = viewToPdf((l + rr) / 2 - r.left, (t + bb) / 2 - r.top);
-        cx = Math.max(0, Math.min(dims.w, pv[0]));
-        cy = Math.max(0, Math.min(dims.h, pv[1]));
+        const p1 = viewToPdf(l - r.left, t - r.top);
+        const p2 = viewToPdf(rr - r.left, bb - r.top);
+        vis = { x: Math.min(p1[0], p2[0]), y: Math.min(p1[1], p2[1]),
+          w: Math.abs(p2[0] - p1[0]), h: Math.abs(p2[1] - p1[1]) };
+        if (px == null) {
+          /* Ctrl+V 無指定位置：貼在目前可見區中心，不是頁面中心。 */
+          cx = Math.max(0, Math.min(dims.w, vis.x + vis.w / 2));
+          cy = Math.max(0, Math.min(dims.h, vis.y + vis.h / 2));
+        }
       }
     }
   }
@@ -5353,7 +5368,7 @@ async function pasteClipboardAt(pageIdx, px, py) {
     const ann = await new Promise(resolve => {
       const el = new Image();
       el.onload = () => {
-        const fit = fitImageInPage(el.naturalWidth, el.naturalHeight, dims, cx, cy);
+        const fit = fitImageInPage(el.naturalWidth, el.naturalHeight, dims, cx, cy, vis);
         resolve(addAnn({ type: 'image', dataUrl: clip.imageDataUrl, ...fit }, pi));
       };
       el.onerror = () => resolve(null);

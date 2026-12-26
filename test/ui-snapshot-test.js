@@ -131,6 +131,19 @@ app.whenReady().then(async () => {
      pasted.x + pasted.w <= 596 && pasted.y + pasted.h <= 843 &&
      Math.abs(pasted.w / pasted.h - 595 / 842) < 0.02,
     '整頁快照貼上完整不裁切 ' + JSON.stringify(pasted));
+  // 放大檢視貼上框選快照：圖片須完整落在可見區內，不被畫面裁切（wang 實機回報）
+  await js(`window.AppBridge.setScale(3)`);
+  await sleep(1000);
+  await js(`window.AppBridge.actions.pasteClipboard()`);
+  await sleep(800);
+  const zoomPaste = await js(`(() => {
+    const pg = window.AppBridge.pages[window.AppBridge.current];
+    const a = pg.anns.filter(x => x.type === 'image').pop();
+    const wrap = document.getElementById('viewer-wrap').getBoundingClientRect();
+    const s = window.AppBridge.scale;
+    return a ? { w: a.w, h: a.h, pxW: a.w * s, pxH: a.h * s, wrapW: wrap.width, wrapH: wrap.height } : null; })()`);
+  ok(zoomPaste && zoomPaste.pxW <= zoomPaste.wrapW && zoomPaste.pxH <= zoomPaste.wrapH,
+    '放大檢視貼上完整落在可見區不裁切 ' + JSON.stringify(zoomPaste));
   ok(errors.length === 0, 'console error 0' + (errors[0] ? ' ' + errors[0] : ''));
   console.log(`ui-snapshot-test: ${pass} pass, ${fail} fail`);
   app.exit(fail ? 1 : 0);
