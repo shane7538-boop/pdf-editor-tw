@@ -1,0 +1,29 @@
+/* 建議下載標註：系統標註建議視覺/加速模型，使用者自行挑選、不預勾 */
+const assert=require('assert'),fs=require('fs');
+let n=0;const ok=(c,m)=>{assert(c,m);n++;console.log('ok',m)};
+const src=fs.readFileSync('src/renderer/model-manager.js','utf8');
+ok(src.includes('★ 建議下載'), '下載確認框標註建議下載');
+ok(src.includes('★ 建議・'), '已下載下拉標註建議');
+ok(!/data-aux-dl[^>]*checked/.test(src), '建議不預勾，維持自行挑選');
+ok(!src.includes('會自動配對下載') && !src.includes('啟動時會自動配對帶入'), '舊自動配對文案已移除');
+/* 用 vm 載入 renderer 純函式驗證判定邏輯 */
+const vm=require('vm');
+const sandbox={window:{AppBridge:{esc:s=>String(s),store:{}},addEventListener(){}},document:{querySelector:()=>null,body:{}},MutationObserver:class{observe(){}},localStorage:{getItem:()=>null,setItem(){}},setInterval:()=>0,setTimeout:()=>0,console};
+sandbox.window.window=sandbox.window; vm.createContext(sandbox);
+try{ vm.runInContext(src,sandbox); }catch(e){ /* DOM 注入段可能失敗，函式已定義則繼續 */ }
+const T=sandbox.window.ModelManagerUI && sandbox.window.ModelManagerUI._test;
+ok(T && T.recommendedAux, 'recommendedAux 已匯出');
+const main='gemma-4-E2B-it-Q4_K_M.gguf';
+const files=[
+ {name:'mmproj-gemma-4-E2B-F16.gguf',size:900e6},
+ {name:'mmproj-gemma-4-E2B-Q8_0.gguf',size:500e6},
+ {name:'dflash-gemma-4-E2B-Q4_K_M.gguf',size:800e6},
+ {name:'dflash-gemma-4-E2B-Q8_0.gguf',size:3e6},
+ {name:'mtp-draft-gemma-4-E2B-Q4_K_M.gguf',size:700e6}];
+ok(T.recommendedAux(files,main,'mmproj').name.includes('F16'),'視覺建議 F16 mmproj');
+ok(T.recommendedAux(files,main,'dflash').name.includes('Q4_K_M'),'加速建議同量化 Q4_K_M dflash');
+ok(T.recommendedAux(files,main,'mtp').name.includes('mtp'),'MTP 建議判定');
+ok(!T.recommendedAux([{name:'dflash-x-Q4_K_M.gguf',size:3e6}],main,'dflash'),'太小不標建議');
+ok(T.isTinyAux({size:3e6}) && !T.isTinyAux({size:900e6}),'太小判定 50MB');
+ok(/同量化|Q4_K_M|F16/.test(T.auxRecommendReason(files[2],main,'dflash')),'建議理由文字');
+console.log('aux-recommend',n,'passed');
