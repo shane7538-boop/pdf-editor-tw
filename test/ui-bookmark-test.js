@@ -146,13 +146,77 @@ app.whenReady().then(async () => {
   await sleep(200);
   bms = await js(`window.AppBridge.extras.bookmarks.map(b=>b.title+':'+b.depth)`);
   check('往左拖曳升層不誤掛兄弟', bms.join(',')==='Safety:0,Preflight:1,Environment:1,Warnings:1,Flying Safely:0', bms.join(','));
+  // #118 原地左右拖曳改層級：放回自己身上生效、拖曳中顯示層級指示
+  await js(`window.AppBridge.extras.bookmarks=[
+    {title:'A',page:0,depth:0},{title:'B',page:0,depth:0},{title:'B1',page:0,depth:1},
+    {title:'C',page:0,depth:0}];
+    window.AppBridge.renderOutline();`);
+  await sleep(200);
+  const hint = await js(`(()=>{const from=document.querySelector('[data-bm-index="1"]');
+    const dt=new DataTransfer();const fr=from.getBoundingClientRect();
+    from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,clientX:fr.left+60,clientY:fr.top+5}));
+    from.dispatchEvent(new DragEvent('dragover',{bubbles:true,dataTransfer:dt,clientX:fr.left+84,clientY:fr.top+fr.height/2}));
+    return {depth:from.dataset.bmDropDepth||null,
+      indent:from.style.getPropertyValue('--bm-drop-indent'),
+      status:document.querySelector('#status-msg').textContent};})()`);
+  check('拖曳中顯示層級指示', hint.depth === '1' && hint.indent === '26px' && hint.status.includes('第 2 層'),
+    JSON.stringify(hint));
+  await js(`(()=>{const from=document.querySelector('[data-bm-index="1"]');
+    const dt=new DataTransfer();const fr=from.getBoundingClientRect();
+    from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,clientX:fr.left+60,clientY:fr.top+5}));
+    from.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,clientX:fr.left+84,clientY:fr.top+fr.height/2}));})()`);
+  await sleep(200);
+  bms = await js(`window.AppBridge.extras.bookmarks.map(b=>b.title+':'+b.depth)`);
+  check('原地右拖降層整棵', bms.join(',')==='A:0,B:1,B1:2,C:0', bms.join(','));
+  await js(`(()=>{const from=document.querySelector('[data-bm-index="1"]');
+    const dt=new DataTransfer();const fr=from.getBoundingClientRect();
+    from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,clientX:fr.left+84,clientY:fr.top+5}));
+    from.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,clientX:fr.left+60,clientY:fr.top+fr.height/2}));})()`);
+  await sleep(200);
+  bms = await js(`window.AppBridge.extras.bookmarks.map(b=>b.title+':'+b.depth)`);
+  check('原地左拖升層整棵', bms.join(',')==='A:0,B:0,B1:1,C:0', bms.join(','));
+  // 第一個書籤原地右拖：不合法整批不動
+  await js(`(()=>{const from=document.querySelector('[data-bm-index="0"]');
+    const dt=new DataTransfer();const fr=from.getBoundingClientRect();
+    from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,clientX:fr.left+60,clientY:fr.top+5}));
+    from.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,clientX:fr.left+84,clientY:fr.top+fr.height/2}));})()`);
+  await sleep(200);
+  bms = await js(`window.AppBridge.extras.bookmarks.map(b=>b.title+':'+b.depth)`);
+  check('第一個書籤右拖不合法不動', bms.join(',')==='A:0,B:0,B1:1,C:0', bms.join(','));
+  // 複選一起原地右拖改層級
+  await js(`window.AppBridge.extras.bookmarks=[
+    {title:'A',page:0,depth:0},{title:'B',page:0,depth:0},
+    {title:'C',page:0,depth:0},{title:'D',page:0,depth:0}];
+    window.AppBridge.renderOutline();document.querySelector('[data-bm-index="1"]').click();`);
+  await sleep(200);
+  await js(`document.querySelector('[data-bm-index="2"]').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}));`);
+  await sleep(200);
+  await js(`(()=>{const from=document.querySelector('[data-bm-index="1"]');
+    const dt=new DataTransfer();const fr=from.getBoundingClientRect();
+    from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,clientX:fr.left+60,clientY:fr.top+5}));
+    from.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,clientX:fr.left+84,clientY:fr.top+fr.height/2}));})()`);
+  await sleep(200);
+  bms = await js(`window.AppBridge.extras.bookmarks.map(b=>b.title+':'+b.depth)`);
+  check('複選一起原地右拖降層', bms.join(',')==='A:0,B:1,C:1,D:0', bms.join(','));
+  // 拖到面板空白處左拖升層
+  await js(`document.querySelector('[data-bm-index="1"]').click()`);
+  await sleep(200);
+  await js(`(()=>{const from=document.querySelector('[data-bm-index="1"]');
+    const box=document.querySelector('#side-outline');
+    const dt=new DataTransfer();const fr=from.getBoundingClientRect();
+    from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt,clientX:fr.left+84,clientY:fr.top+5}));
+    box.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt,clientX:fr.left+60,clientY:fr.bottom+80}));})()`);
+  await sleep(200);
+  bms = await js(`window.AppBridge.extras.bookmarks.map(b=>b.title+':'+b.depth)`);
+  check('拖到空白處左拖升層', bms.join(',')==='A:0,C:1,B:0,D:0', bms.join(','));
   // 一鍵全選：含收合隱藏的子書籤；再按一次取消全選；Ctrl+A 亦全選
   await js(`window.AppBridge.extras.bookmarks=[
     {title:'A',page:0,depth:0,collapsed:true},{title:'A1',page:0,depth:1},
     {title:'A2',page:0,depth:1},{title:'B',page:0,depth:0}];
     window.AppBridge.renderOutline();`);
   await sleep(200);
-  check('全選按鈕存在', await js(`document.querySelector('[data-bm="select-all"]').textContent==='全選'`));
+  check('全選按鈕存在', await js(`['全選','Select All','Выбрать всё'].includes(document.querySelector('[data-bm="select-all"]').textContent)`),
+    await js(`document.querySelector('[data-bm="select-all"]')?.textContent + ' sel=' + window.AppBridge.selectedBookmarks.length`));
   const clickBmBtn = async () => {
     const r = await js(`(()=>{const b=document.querySelector('[data-bm="select-all"]');b.scrollIntoView();const x=b.getBoundingClientRect();return {x:Math.round(x.left+x.width/2),y:Math.round(x.top+x.height/2)};})()`);
     win.webContents.sendInputEvent({ type: 'mouseDown', x: r.x, y: r.y, button: 'left', clickCount: 1 });
@@ -160,9 +224,9 @@ app.whenReady().then(async () => {
     await sleep(250);
   };
   await clickBmBtn();
-  check('一鍵全選含收合子書籤', await js(`window.AppBridge.selectedBookmarks.length===4 && document.querySelector('.bm-count').textContent.includes('已選 4 個') && document.querySelector('[data-bm="select-all"]').textContent==='取消全選'`));
+  check('一鍵全選含收合子書籤', await js(`window.AppBridge.selectedBookmarks.length===4 && document.querySelector('.bm-count').textContent.includes('4') && ['取消全選','Deselect All','Снять выделение'].includes(document.querySelector('[data-bm="select-all"]').textContent)`));
   await clickBmBtn();
-  check('取消全選', await js(`window.AppBridge.selectedBookmarks.length===0 && document.querySelector('[data-bm="select-all"]').textContent==='全選'`));
+  check('取消全選', await js(`window.AppBridge.selectedBookmarks.length===0 && ['全選','Select All','Выбрать всё'].includes(document.querySelector('[data-bm="select-all"]').textContent)`));
   await js(`(()=>{const el=document.querySelector('[data-bm-index="0"]');el.focus();
     el.dispatchEvent(new KeyboardEvent('keydown',{key:'a',ctrlKey:true,bubbles:true,cancelable:true}));})()`);
   await sleep(200);

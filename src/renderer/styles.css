@@ -832,6 +832,8 @@ body.rb-fit-3 .rb-ctl-grid select{max-width:76px}
 .outline-item.bm-drop-before{box-shadow:inset 0 2px 0 var(--accent)}
 .outline-item.bm-drop-after{box-shadow:inset 0 -2px 0 var(--accent)}
 .outline-item.bm-drop-child{background:var(--hover);outline:1px dashed var(--accent)}
+/* #118 拖曳改層級指示線：垂直線位置＝放開後的縮排層級 */
+.outline-item[data-bm-drop-depth],#side-outline[data-bm-drop-depth]{background-image:linear-gradient(to right,transparent calc(var(--bm-drop-indent,10px) - 2px),var(--accent) calc(var(--bm-drop-indent,10px) - 2px),var(--accent) var(--bm-drop-indent,10px),transparent var(--bm-drop-indent,10px))}
 
 /* 工具列標籤被裁切只露一半修復：panel 固定高度（尤其 <=1200px 的 72px）
    小於圖示+兩行標籤+分割箭頭所需高度，overflow-y:hidden 把標籤下半切掉。

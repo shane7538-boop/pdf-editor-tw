@@ -78,6 +78,31 @@ function check(name, ok, detail) {
   check('左右拖曳降層整棵', bmShow(V6.bmMoveMany(tree(), [1], 5, 'after', 1)) ===
     'A:0,C:0,D:0,B:1,B1:2,B2:2', bmShow(V6.bmMoveMany(tree(), [1], 5, 'after', 1)));
   check('拖到自己子樹拒絕', V6.bmMoveMany(tree(), [1], 2, 'child').changed === false);
+  // #118 原地左右拖曳多步改層級（整批原子性：任一步不合法整批不動）
+  const deep = () => [
+    { title: 'A', page: 0, depth: 0 }, { title: 'A1', page: 0, depth: 1 },
+    { title: 'B', page: 0, depth: 0 }, { title: 'B1', page: 0, depth: 1 },
+    { title: 'C', page: 0, depth: 0 }];
+  check('原地右拖降一層整棵', bmShow(V6.bmShiftDepthMany(deep(), [2], 1)) ===
+    'A:0,A1:1,B:1,B1:2,C:0', bmShow(V6.bmShiftDepthMany(deep(), [2], 1)));
+  check('原地右拖多步降兩層', bmShow(V6.bmShiftDepthMany(deep(), [2], 2)) ===
+    'A:0,A1:1,B:2,B1:3,C:0', bmShow(V6.bmShiftDepthMany(deep(), [2], 2)));
+  check('原地左拖升層', bmShow(V6.bmShiftDepthMany(safety(), [1], -1)) ===
+    'Safety:0,Preflight:1,Environment:1,Warnings:1,Flying Safely:0',
+    bmShow(V6.bmShiftDepthMany(safety(), [1], -1)));
+  check('複選一起拖改層級保持相對', bmShow(V6.bmShiftDepthMany(tree(), [4, 5], 1)) ===
+    'A:0,B:0,B1:1,B2:1,C:1,D:1', bmShow(V6.bmShiftDepthMany(tree(), [4, 5], 1)));
+  check('第一個書籤右拖降層不合法整批不動',
+    V6.bmShiftDepthMany(tree(), [0], 1).changed === false &&
+    bmShow(V6.bmShiftDepthMany(tree(), [0], 1)) === 'A:0,B:0,B1:1,B2:1,C:0,D:0');
+  check('最上層左拖升層不合法整批不動',
+    V6.bmShiftDepthMany(tree(), [1], -1).changed === false);
+  check('多步第二步不合法整批不動（不改一半）',
+    V6.bmShiftDepthMany(tree(), [1], 2).changed === false &&
+    bmShow(V6.bmShiftDepthMany(tree(), [1], 2)) === 'A:0,B:0,B1:1,B2:1,C:0,D:0',
+    bmShow(V6.bmShiftDepthMany(tree(), [1], 2)));
+  check('複選含不合法者整批不動',
+    V6.bmShiftDepthMany(tree(), [0, 4], 1).changed === false);
 
   const pages = [{ id: 1 }, { id: 2 }, { id: 3 }];
   check('複製頁面', V6.pageDuplicate(pages, 0).length === 4);

@@ -1868,6 +1868,63 @@ function renderOutline() {
   });
   bar.querySelector('.bm-count').textContent = selectedBookmarks.size ? '已選 ' + selectedBookmarks.size + ' 個' : '';
   box.appendChild(bar);
+  // #118 原地左右拖曳改層級：位移每約 24px 一層，放回自己/子樹/面板空白處都生效，
+  // 不必先拖到別的書籤上緣/下緣。拖曳中即時顯示目標層級指示線＋狀態文字。
+  delete box.dataset.bmDropDepth; box.style.removeProperty('--bm-drop-indent');
+  const dragSteps = e => {
+    if (!bookmarkDrag || !isFinite(e.clientX) || !isFinite(bookmarkDrag.x)) return 0;
+    return Math.round((e.clientX - bookmarkDrag.x) / 24);
+  };
+  const dragDepth = e => {
+    const steps = dragSteps(e);
+    return steps ? Math.max(0, bookmarkDrag.depth + steps) : null;
+  };
+  const clearDropHint = el => {
+    delete el.dataset.bmDropDepth; el.style.removeProperty('--bm-drop-indent');
+  };
+  const showDropHint = (el, e) => {
+    const dd = dragDepth(e);
+    if (dd == null) {
+      clearDropHint(el);
+      if (bookmarkDrag && bookmarkDrag.shownDepth != null) { bookmarkDrag.shownDepth = null; status(''); }
+      return null;
+    }
+    el.dataset.bmDropDepth = dd;
+    el.style.setProperty('--bm-drop-indent', (10 + dd * 16) + 'px');
+    if (bookmarkDrag.shownDepth !== dd) {
+      bookmarkDrag.shownDepth = dd;
+      status('將移到第 ' + (dd + 1) + ' 層（放開套用）');
+    }
+    return dd;
+  };
+  const parseDragFrom = e => {
+    let from;
+    try { from = JSON.parse(e.dataTransfer.getData('text/plain')); }
+    catch (_) { from = [parseInt(e.dataTransfer.getData('text/plain'), 10)]; }
+    if (!Array.isArray(from)) from = [from];
+    return from.filter(n => isFinite(n));
+  };
+  const inDraggedSubtree = (from, i) =>
+    from.some(f => i >= f && i < V6Core.bmSubtreeEnd(bms, f));
+  const applyDragShift = (from, steps) => {
+    if (!steps) { status('書籤層級未變更（往左拖升層、往右拖降層）'); return; }
+    applyBookmarkChange(V6Core.bmShiftDepthMany(bms, from, steps),
+      from.length + ' 個書籤已' + (steps > 0 ? '降' : '升') + Math.abs(steps) + ' 層');
+  };
+  // 面板空白處放開：只改層級、不改順序
+  box.ondragover = e => {
+    if (e.target !== box || !bookmarkDrag) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    showDropHint(box, e);
+  };
+  box.ondragleave = e => { if (e.target === box) clearDropHint(box); };
+  box.ondrop = e => {
+    if (e.target !== box) return;
+    e.preventDefault();
+    const from = parseDragFrom(e), steps = dragSteps(e);
+    clearDropHint(box); bookmarkDrag = null;
+    if (from.length) applyDragShift(from, steps);
+  };
   let hideDepth = null;
   bms.forEach((bm, i) => {
     const depth = bm.depth || 0;
@@ -1880,7 +1937,7 @@ function renderOutline() {
     div.dataset.bmIndex = i;
     div.tabIndex = 0;
     div.draggable = true;
-    div.title = '拖曳：上下改順序、往左升層、往右降層（整棵子樹一起搬）；上緣=移到前面、中間=成為子書籤、下緣=移到後面；Tab/Shift+Tab 改層級';
+    div.title = '拖曳：上下改順序、原地往左升層/往右降層（整棵子樹一起搬，放回自己或空白處也生效）；上緣=移到前面、中間=成為子書籤、下緣=移到後面；Tab/Shift+Tab 改層級';
     div.style.paddingLeft = (10 + depth * 16) + 'px';
     const toggle = document.createElement('span');
     toggle.className = 'bm-toggle';
@@ -1941,43 +1998,46 @@ function renderOutline() {
       }
     });
     // #66 拖曳改順序與層級（整棵子樹一起搬；左右位移升/降層）
-    const dragDepth = e => {
-      if (!bookmarkDrag || !isFinite(e.clientX) || !isFinite(bookmarkDrag.x)) return null;
-      const steps = Math.round((e.clientX - bookmarkDrag.x) / 24);
-      return steps ? Math.max(0, bookmarkDrag.depth + steps) : null;
-    };
+    // #118 原地左右拖（放回自己/子樹）＝只改層級；拖到別人中間＝成為子書籤優先。
     div.addEventListener('dragstart', e => {
       if (!selectedBookmarks.has(i)) { selectedBookmarks = new Set([i]); }
       selectedBookmark = i; bookmarkAnchor = i;
-      bookmarkDrag = { x: e.clientX, depth: bm.depth || 0 };
+      bookmarkDrag = { x: e.clientX, depth: bm.depth || 0, shownDepth: null };
       e.dataTransfer.setData('text/plain', JSON.stringify([...selectedBookmarks]));
       e.dataTransfer.effectAllowed = 'move';
     });
     div.addEventListener('dragover', e => {
       e.preventDefault(); e.dataTransfer.dropEffect = 'move';
       const r = div.getBoundingClientRect(), y = (e.clientY - r.top) / r.height;
-      div.classList.toggle('bm-drop-before', y < 0.3);
-      div.classList.toggle('bm-drop-child', y >= 0.3 && y <= 0.7);
-      div.classList.toggle('bm-drop-after', y > 0.7);
-      const dd = dragDepth(e);
-      if (dd != null) div.dataset.bmDropDepth = dd; else delete div.dataset.bmDropDepth;
+      const onSelf = bookmarkDrag && inDraggedSubtree([...selectedBookmarks], i);
+      div.classList.toggle('bm-drop-before', !onSelf && y < 0.3);
+      div.classList.toggle('bm-drop-child', !onSelf && y >= 0.3 && y <= 0.7);
+      div.classList.toggle('bm-drop-after', !onSelf && y > 0.7);
+      // 拖到別人中間是「成為子書籤」，不顯示左右位移的層級指示，避免誤導。
+      if (!onSelf && y >= 0.3 && y <= 0.7) clearDropHint(div);
+      else showDropHint(div, e);
     });
     div.addEventListener('dragleave', () => {
       div.classList.remove('bm-drop-before', 'bm-drop-child', 'bm-drop-after');
-      delete div.dataset.bmDropDepth;
+      clearDropHint(div);
     });
-    div.addEventListener('dragend', () => { bookmarkDrag = null; });
+    div.addEventListener('dragend', () => {
+      bookmarkDrag = null;
+      box.querySelectorAll('[data-bm-drop-depth]').forEach(clearDropHint);
+      clearDropHint(box);
+    });
     div.addEventListener('drop', e => {
       e.preventDefault();
-      let from; try { from = JSON.parse(e.dataTransfer.getData('text/plain')); } catch (_) { from = [parseInt(e.dataTransfer.getData('text/plain'),10)]; }
-      if (!Array.isArray(from)) from = [from];
+      const from = parseDragFrom(e);
       const r = div.getBoundingClientRect(), y = (e.clientY - r.top) / r.height;
       const where = y < 0.3 ? 'before' : (y > 0.7 ? 'after' : 'child');
+      const steps = dragSteps(e);
       const desiredDepth = where === 'child' ? null : dragDepth(e);
       div.classList.remove('bm-drop-before', 'bm-drop-child', 'bm-drop-after');
-      delete div.dataset.bmDropDepth;
+      clearDropHint(div);
       bookmarkDrag = null;
-      if (!from.length || from.some(isNaN)) return;
+      if (!from.length) return;
+      if (inDraggedSubtree(from, i)) { applyDragShift(from, steps); return; }
       applyBookmarkChange(V6Core.bmMoveMany(bms, from, i, where, desiredDepth),
         from.length + ' 個書籤' + (where === 'child' ? '已成為子書籤'
           : desiredDepth != null ? '已移到第 ' + (desiredDepth + 1) + ' 層' : '順序已調整'));

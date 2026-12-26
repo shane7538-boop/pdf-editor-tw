@@ -200,6 +200,23 @@ function bmOutdentMany(bms, indices) {
   return { bookmarks: flat, changed: true,
     indices: nodes.map(function (n) { return n.pos; }) };
 }
+/* 原地左右拖曳改層級：steps 正數降層、負數升層，可多步。
+   重複套用單步升/降層（整棵子樹、複選保持相對層級）；
+   任一步不合法（第一個書籤降層、已在最上層升層等）整批不動，
+   不留下只改一半的結果。 */
+function bmShiftDepthMany(bms, indices, steps) {
+  var out = bmList(bms), rootIdx = bmRoots(out, indices);
+  steps = Math.trunc(Number(steps) || 0);
+  if (!rootIdx.length || !steps)
+    return { bookmarks: out, changed: false, indices: rootIdx };
+  var cur = out, picked = rootIdx;
+  for (var s = 0; s < Math.abs(steps); s++) {
+    var r = steps > 0 ? bmIndentMany(cur, picked) : bmOutdentMany(cur, picked);
+    if (!r.changed) return { bookmarks: out, changed: false, indices: rootIdx };
+    cur = r.bookmarks; picked = r.indices;
+  }
+  return { bookmarks: cur, changed: true, indices: picked };
+}
 function bmMoveMany(bms, indices, target, where, desiredDepth) {
   var out = bmList(bms), rootIdx = bmRoots(out, indices);
   if (!rootIdx.length || target < 0 || target >= out.length)
@@ -460,7 +477,7 @@ var api = {
   bmChangeCase: bmChangeCase, bmAddPageNumbers: bmAddPageNumbers,
   bmSort: bmSort, bmDedupe: bmDedupe, bmDeleteLevel: bmDeleteLevel,
   bmSetZoom: bmSetZoom, bmSubtreeEnd: bmSubtreeEnd, bmNormalize: bmNormalize,
-  bmIndent: bmIndent, bmOutdent: bmOutdent, bmMove: bmMove, bmRoots: bmRoots, bmIndentMany: bmIndentMany, bmOutdentMany: bmOutdentMany, bmDeleteMany: bmDeleteMany, bmMoveMany: bmMoveMany, bmValidate: bmValidate,
+  bmIndent: bmIndent, bmOutdent: bmOutdent, bmMove: bmMove, bmRoots: bmRoots, bmIndentMany: bmIndentMany, bmOutdentMany: bmOutdentMany, bmShiftDepthMany: bmShiftDepthMany, bmDeleteMany: bmDeleteMany, bmMoveMany: bmMoveMany, bmValidate: bmValidate,
   bmExportText: bmExportText, bmExportHtml: bmExportHtml, bmParseImport: bmParseImport,
   bmEveryNPages: bmEveryNPages, bmFromHeadingLines: bmFromHeadingLines,
   pageDuplicate: pageDuplicate, pageReverse: pageReverse, pageSwap: pageSwap,
