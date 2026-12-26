@@ -276,6 +276,18 @@ if (!injectPaneStatus()) {
   const timer = setInterval(() => { if (injectPaneStatus()) clearInterval(timer); }, 300);
   setTimeout(() => clearInterval(timer), 10000);
 }
+/* #137：AI 面板下方推論狀態與上方「目前模型」必須同源。
+   由 model-inference-changed 事件直接更新，不受模型管理面板
+   開/關影響（舊版只在 refreshStatus 寫入，面板未開時不刷新，
+   切換/停止後下方仍停在舊模型）。停止（running=false）即清空。 */
+function updatePaneStatus(inf) {
+  const paneStatus = $('#mm-pane-status');
+  if (!paneStatus) return;
+  paneStatus.textContent = inf && inf.running
+    ? '本機推論執行中：' + (inf.kind === 'llama' ? 'llama-server' : 'Ollama') +
+      '（' + inf.model + '）'
+    : '';
+}
 
 /* 偏好設定對話框每次開啟重建 DOM，用 MutationObserver 把入口注入
    「AI / LLM」分類頁。點按鈕先儲存偏好（等同按儲存）再開模型管理，
@@ -713,11 +725,7 @@ async function refreshStatus() {
       : '一鍵下載 llama-server（約 30 MB，CPU+GPU）';
     $('#mm-stop', panel).disabled = !inf.running;
     window.dispatchEvent(new CustomEvent('model-inference-changed', { detail: inf }));
-    const paneStatus = $('#mm-pane-status');
-    if (paneStatus) paneStatus.textContent = inf.running
-      ? '本機推論執行中：' + (inf.kind === 'llama' ? 'llama-server' : 'Ollama') +
-        '（' + inf.model + '）'
-      : '';
+    updatePaneStatus(inf);
     const oh = $('#mm-ollama-hint', panel);
     if (oh) oh.textContent = ollama.running
       ? 'Ollama 已有模型：' + ((ollama.models || []).join('、') || '（尚無，pull 後自動下載）')
@@ -1505,6 +1513,8 @@ async function stopInference() {
 let lastInferenceSig = '';
 window.addEventListener('model-inference-changed', (e) => {
   const inf = e.detail || {};
+  /* #137：先更新下方狀態（面板未開也要），再做面板內刷新去重 */
+  updatePaneStatus(inf);
   const sig = [inf.running, inf.kind, inf.model, inf.port].join('|');
   if (sig === lastInferenceSig) return;
   lastInferenceSig = sig;

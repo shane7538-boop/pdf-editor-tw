@@ -27,10 +27,16 @@ for (const ch of ['open-pdf','open-files','save-pdf','save-file','choose-folder'
   'model-files'])
   ipcMain.handle(ch, async () => null);
 ipcMain.handle('model-list', async () => ({ dir: 'C:\\models', models, recommended: [] }));
+/* 真後端啟動前先停舊模型，啟動失敗後 inference 為未啟動；
+   mock 照此狀態變化，失敗廣播查到的真相才與斷言一致。 */
+let inference = { running: true, kind: 'llama', model: 'model-a.gguf', port: 8080 };
 ipcMain.handle('model-status', async () => ({ dir: 'C:\\models',
-  inference: { running: true, kind: 'llama', model: 'model-a.gguf', port: 8080 },
+  inference,
   llamaServer: { found: true, filesOk: true }, ollama: { running: false, models: [] }, gpus: [] }));
-ipcMain.handle('model-start', async () => { throw 'llama-server 已結束（exit 1）'; });
+ipcMain.handle('model-start', async () => {
+  inference = { running: false };
+  throw 'llama-server 已結束（exit 1）';
+});
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1400, height: 950, show: true,

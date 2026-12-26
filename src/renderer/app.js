@@ -4243,7 +4243,7 @@ const TOOL_LABEL = { select: '選取工具', editannot: '編輯註解工具（�
   rect: '矩形', ellipse: '橢圓', line: '直線', arrow: '箭頭', polygon: '多邊形（逐點點擊，雙擊完成）',
   polyline: '折線（逐點點擊，雙擊完成）', cloud: '雲朵（拖曳框選）', note: '便利貼', callout: '標註（先點目標再拖出文字框）',
   stamp: '蓋章', placeholder: '簽名提示框', attachann: '附件註解', link: '連結（拖曳框選）', redact: '標記遮蔽（拖曳框選）',
-  snapshot: '快照（拖曳框選）', crop: '裁切（拖曳框選）', measureDist: '測量距離（點兩點，雙擊完成）',
+  snapshot: '快照（拖曳框選）', loupe: '放大鏡（滑鼠移到頁面上放大）', crop: '裁切（拖曳框選）', measureDist: '測量距離（點兩點，雙擊完成）',
   measurePerim: '測量周長（逐點點擊）', measureArea: '測量面積（逐點點擊）',
   fieldText: '建立文字欄位（拖曳）', fieldCheck: '建立勾選框（拖曳）', fieldDropdown: '建立下拉選單（拖曳）',
   fieldRadio: '建立單選鈕（拖曳）', fieldButton: '建立按鈕（拖曳）', fieldList: '建立清單方塊（拖曳）', fieldSignature: '建立簽名欄位（拖曳）',
@@ -4260,10 +4260,23 @@ function syncToolHighlight(t) {
     }
     b.classList.toggle('active', on);
   });
+  const lb = $('#btn-loupe');
+  if (lb) lb.classList.toggle('active', t === 'loupe');
 }
 function setTool(t) {
   tool = t;
   polyPoints = null; draftAnn = null;
+  /* #145 工具互斥：放大鏡是滑鼠工具之一，與快照/手形/繪圖等
+     共用同一 tool 狀態。切到任何其他工具即關放大鏡並清圓圈；
+     開放大鏡（setTool('loupe')）即解除先前工具與其草稿框。
+     舊版 loupeOn 獨立開關，可與快照同時亮、框與圓同時存在。 */
+  loupeOn = t === 'loupe';
+  const loupeBtn = $('#btn-loupe');
+  if (loupeBtn) {
+    loupeBtn.classList.toggle('active', loupeOn);
+    loupeBtn.setAttribute('aria-pressed', loupeOn ? 'true' : 'false');
+  }
+  if (!loupeOn) { const lp = $('#loupe'); if (lp) lp.hidden = true; }
   /* 工具狀態唯一：同一工具在多個面板/分割選單有入口時，每個面板
      只高亮第一個入口（分割選單項目不高亮），可見面板永遠只有一個高亮。
      舊 bug：選取工具與編輯註解工具同為 data-tool=select，兩顆同時亮。 */
@@ -4280,7 +4293,7 @@ function setTool(t) {
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
   if (t === 'highlight' && $('#opt-color').value === '#d32f2f') $('#opt-color').value = '#ffee58';
-  $('#overlay').style.cursor = ({select:'default',editannot:'default',hand:'grab',zoomtool:'zoom-in',textsel:'text',highlight:'text',underline:'text',strikethrough:'text',edittext:'text',text:'text',typewriter:'text',editobjects:'default',editimage:'pointer'})[t] || 'crosshair';
+  $('#overlay').style.cursor = ({select:'default',editannot:'default',hand:'grab',zoomtool:'zoom-in',loupe:'zoom-in',textsel:'text',highlight:'text',underline:'text',strikethrough:'text',edittext:'text',text:'text',typewriter:'text',editobjects:'default',editimage:'pointer'})[t] || 'crosshair';
   const label = TOOL_LABEL[t] || t;
   const GUIDE = { editimage: '請點頁面上的既有圖片，會開啟圖片編輯器',
     editobjects: '請點頁面上的物件（圖片等）選取後拖曳/縮放/右鍵操作',
@@ -5296,6 +5309,7 @@ async function pasteClipboardAt(pageIdx, px, py) {
   status('已貼上文字，可拖曳移動、右鍵編輯');
   return ann;
 }
+let saveOptimizedRunning = false; /* #139 防重複點擊疊加產生 */
 const actions = {
   calloutStyles: () => calloutStylesFlow(),
   stampGrid: () => stampGridFlow(),
@@ -5311,15 +5325,44 @@ const actions = {
   saveAs: () => saveAs(null),
   saveOptimized: async () => {
     if (!needDoc()) return;
-    const normal = await buildOutput(null);
-    const optimized = await buildOutput(null, { optimize: true });
-    const kb = b => (b.length / 1024).toFixed(0) + ' KB';
-    const ok = await showModal('最佳化另存',
-      '<p>一般另存：' + kb(normal) + '<br>最佳化後：' + kb(optimized) + '</p>' +
-      '<p class="hint">最佳化使用物件串流壓縮並移除冗餘。按確定儲存最佳化版。</p>');
-    if (!ok) return;
-    const saved = await window.api.savePdf(optimized, defaultSaveName('-最佳化'));
-    status(saved ? '已儲存：' + saved : '已取消');
+    /* #139：舊版先默默產生兩份 PDF 才跳窗，大文件要等很久，
+       期間畫面毫無反應，看起來像按鈕壞掉（工具列與檔案選單
+       兩入口共用此 handler，故一起無反應）。改為點擊立即
+       顯示進度、先讓畫面畫出來再產生，失敗也跳窗講明。 */
+    if (saveOptimizedRunning) { status('最佳化另存處理中，請稍候…'); return; }
+    saveOptimizedRunning = true;
+    status('最佳化另存：產生中…');
+    showProgress('最佳化另存');
+    setProgress(0.05, '產生一般版以比較大小…');
+    try {
+      await new Promise(r => setTimeout(r, 30)); /* 先繪出進度再吃 CPU */
+      const normal = await buildOutput(null);
+      if (progressCancelled) { status('最佳化另存已取消'); return; }
+      setProgress(0.55, '產生最佳化版…');
+      status('最佳化另存：產生最佳化版…');
+      await new Promise(r => setTimeout(r, 30));
+      const optimized = await buildOutput(null, { optimize: true });
+      if (progressCancelled) { status('最佳化另存已取消'); return; }
+      setProgress(1, '產生完成');
+      hideProgress();
+      const kb = b => (b.length / 1024).toFixed(0) + ' KB';
+      const ok = await showModal('最佳化另存',
+        '<p>一般另存：' + kb(normal) + '<br>最佳化後：' + kb(optimized) + '</p>' +
+        '<p class="hint">最佳化使用物件串流壓縮並移除冗餘。按確定儲存最佳化版。</p>');
+      if (!ok) { status('最佳化另存已取消'); return; }
+      const saved = await window.api.savePdf(optimized, defaultSaveName('-最佳化'));
+      status(saved ? '已儲存：' + saved : '已取消');
+    } catch (err) {
+      console.error(err);
+      hideProgress();
+      status('最佳化另存失敗：' + ((err && err.message) || err));
+      await showModal('最佳化另存失敗',
+        '<p>' + esc((err && err.message) || String(err)) + '</p>' +
+        '<p class="hint">檔案尚未儲存。可以先用一般「另存新檔」，或把這段錯誤回報。</p>');
+    } finally {
+      hideProgress();
+      saveOptimizedRunning = false;
+    }
   },
   optimizeInfo: () => actions.saveOptimized(),
   print: () => { disarmDrawingTool(); return printDoc(); },
@@ -5543,10 +5586,9 @@ const actions = {
     status('分割檢視：' + (splitOrient === 'row' ? '左右分割' : '上下分割'));
   },
   loupe: () => {
-    loupeOn = !loupeOn;
-    $('#btn-loupe').classList.toggle('active', loupeOn);
-    if (!loupeOn) $('#loupe').hidden = true;
-    status(loupeOn ? '放大鏡已開啟，滑鼠移到頁面上' : '放大鏡已關閉');
+    /* #145：與其他滑鼠工具互斥（見 setTool），再按一次回選取工具 */
+    if (tool === 'loupe') { setTool('select'); status('放大鏡已關閉'); }
+    else { setTool('loupe'); status('放大鏡已開啟，滑鼠移到頁面上（其他工具已解除）'); }
   },
   rulers: () => {
     rulersOn = !rulersOn;
