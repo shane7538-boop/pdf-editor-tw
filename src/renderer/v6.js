@@ -732,6 +732,7 @@ function buildStampsPane() {
   box.innerHTML = html;
   box.querySelectorAll('[data-stamp]').forEach(el => el.addEventListener('click', () => {
     if (sel) sel.value = el.dataset.stamp;
+    if (B.syncStampLabel) B.syncStampLabel();
     box.querySelectorAll('.stamp-card').forEach(c => c.classList.toggle('active', c === el));
     B.setTool('stamp');
     B.status('已選圖章，點頁面蓋章');

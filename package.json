@@ -30,7 +30,8 @@
     "test:ui:v12.1": "xvfb-run -a npx electron --no-sandbox test/ui-v12.1-test.js",
     "bundle:acad": "node scripts/bundle-acad.js",
     "fixtures": "node scripts/materialize-fixtures.js",
-    "pretest": "node scripts/materialize-fixtures.js"
+    "pretest": "node scripts/materialize-fixtures.js",
+    "test:ui:batch-d": "xvfb-run -a npx electron --no-sandbox test/ui-batch-d-test.js"
   },
   "dependencies": {
     "@cantoo/fontkit": "^2.0.12",

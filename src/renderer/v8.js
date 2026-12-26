@@ -16,6 +16,7 @@ async function savePrefs() {
 function applyPrefs(startup) {
   const p = prefs();
   document.body.classList.toggle('dark', !!p.dark);
+  if (B.syncThemeButtons) B.syncThemeButtons(); /* #147 按鈕啟用狀態跟著偏好 */
   const setVal = (id, v) => { const el = $(id); if (el && v != null) el.value = v; };
   const setChk = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
   setVal('#opt-color', p.defaultColor);
@@ -42,6 +43,7 @@ function applyPrefs(startup) {
   const stampSel = $('#opt-stamp');
   if (stampSel && p.stampDefault && Array.from(stampSel.options).some(o => o.value === p.stampDefault))
     stampSel.value = p.stampDefault;
+  if (B.syncStampLabel) B.syncStampLabel(); /* #150 格狀按鈕顯示目前圖章 */
   if (B.renderFormLayer) B.renderFormLayer();
   if (startup && p.ribbonCollapsed) document.body.classList.add('ribbon-collapsed');
   if (Array.isArray(B.store.recent) && p.recentCount > 0)

@@ -2665,19 +2665,23 @@ function validateToJs(expr) {
 /* ---------- 對話框 / 進度 ---------- */
 let modalQueue = Promise.resolve();
 let modalOpen = false;
-function showModal(title, bodyHTML, okText) {
+/* onShow：視窗真正顯示（bodyHTML 已寫入 DOM）後才呼叫。已有視窗開啟時
+   showModal 會排隊，若呼叫端在 showModal 回傳後立刻 querySelector 綁事件，
+   綁到的是舊視窗的元素，排隊的視窗顯示時卡片就變死按鈕（#156 審查）。
+   需要綁視窗內元素的呼叫端一律用 onShow。 */
+function showModal(title, bodyHTML, okText, onShow) {
   if (!modalOpen) {
     modalOpen = true;
-    const p = showModalNow(title, bodyHTML, okText);
+    const p = showModalNow(title, bodyHTML, okText, onShow);
     modalQueue = p.then(() => { modalOpen = false; }, () => { modalOpen = false; });
     return p;
   }
-  const run = () => { modalOpen = true; return showModalNow(title, bodyHTML, okText); };
+  const run = () => { modalOpen = true; return showModalNow(title, bodyHTML, okText, onShow); };
   const p = modalQueue.then(run, run);
   modalQueue = p.then(() => { modalOpen = false; }, () => { modalOpen = false; });
   return p;
 }
-function showModalNow(title, bodyHTML, okText) {
+function showModalNow(title, bodyHTML, okText, onShow) {
   return new Promise(resolve => {
     $('#modal-title').textContent = title;
     $('#modal-body').innerHTML = bodyHTML;
@@ -2702,6 +2706,7 @@ function showModalNow(title, bodyHTML, okText) {
     const origDone = done;
     $('#modal-ok').onclick = () => { document.removeEventListener('keydown', escH, true); origDone(true); };
     $('#modal-cancel').onclick = () => { document.removeEventListener('keydown', escH, true); origDone(false); };
+    if (onShow) onShow();
   });
 }
 async function textModal(title, placeholder, preset) {
@@ -5058,9 +5063,112 @@ function loadAcadTs() {
   });
   return acadTsPromise;
 }
+
+/* #147 深色/淺色模式：兩顆按鈕上下排，啟用狀態與 body.dark 同步，
+   設定存 prefs.dark，重開程式由 init/applyPrefs 還原後再同步按鈕。 */
+function syncThemeButtons() {
+  const dark = document.body.classList.contains('dark');
+  const d = $('#btn-dark'), l = $('#btn-light');
+  if (d) { d.classList.toggle('active', dark); d.setAttribute('aria-pressed', dark ? 'true' : 'false'); }
+  if (l) { l.classList.toggle('active', !dark); l.setAttribute('aria-pressed', !dark ? 'true' : 'false'); }
+}
+function setTheme(dark) {
+  document.body.classList.toggle('dark', !!dark);
+  store.prefs = store.prefs || {};
+  store.prefs.dark = !!dark;
+  syncThemeButtons();
+  window.api.storeSet({ prefs: store.prefs });
+  status(dark ? '深色模式' : '淺色模式');
+}
+/* #150 圖章格狀預覽：功能區下拉改按鈕跳格狀視窗（保留分類），
+   #opt-stamp 隱藏 select 仍是選值唯一來源，蓋章/偏好/自訂圖章不變。 */
+function stampPreviewHtml(st) {
+  const radius = st.shape === 'oval' || st.shape === 'circle' ? '50%'
+    : st.shape === 'rounded' ? '12px' : '3px';
+  const border = st.border === 'dashed' ? '2.5px dashed ' + st.color
+    : '2.5px solid ' + st.color;
+  const inner = st.border === 'double'
+    ? 'box-shadow:inset 0 0 0 3px var(--surface,#fff),inset 0 0 0 4.5px ' + st.color + ';' : '';
+  const today = new Date().toISOString().slice(0, 10);
+  const author = (store.prefs && store.prefs.author) || '姓名';
+  const text = esc(String(st.text).replace('{日期}', today).replace('{姓名}', author)
+    .replace('{時間}', '09:30')).split('\n').join('<br>');
+  return '<span class="stamp-preview" style="border:' + border + ';border-radius:' + radius +
+    ';color:' + st.color + ';' + inner + '">' + text + '</span>';
+}
+function syncStampLabel() {
+  const sel = $('#opt-stamp'), label = $('#stamp-current-label');
+  if (!sel || !label) return;
+  const op = sel.options[sel.selectedIndex];
+  label.textContent = op ? op.textContent : '已核准';
+  const btn = $('#btn-stamp-grid');
+  if (btn) btn.title = '圖章：' + label.textContent + '（點此跳出格狀預覽，依分類點選）';
+}
+/* 格狀視窗重入防護（#156 審查）：同一個格狀視窗已開啟或排隊中時，
+   重複觸發直接忽略，不再排第二個一樣的視窗；卡片事件改在 onShow
+   （視窗真正顯示後）才綁，排在其他視窗後面顯示時卡片也不會變死按鈕。 */
+let stampGridOpen = false;
+let calloutGridOpen = false;
+async function stampGridFlow() {
+  if (stampGridOpen) return;
+  stampGridOpen = true;
+  try {
+  const sel = $('#opt-stamp');
+  const catalog = window.StampCore ? window.StampCore.STAMPS : [];
+  const cats = window.StampCore ? window.StampCore.CATEGORIES : [];
+  let html = '<p class="hint">共 ' + catalog.length + ' 種內建樣式，依用途分類；預覽的顏色、形狀與邊框就是蓋下去的樣子，點選後點頁面蓋章。</p>';
+  cats.forEach(cat => {
+    html += '<h5 class="stamp-cat">' + esc(cat) + '</h5><div class="stamp-grid">';
+    catalog.filter(st => st.category === cat).forEach(st => {
+      const on = sel && sel.value === st.id;
+      html += '<button type="button" class="stamp-card' + (on ? ' active' : '') +
+        '" data-stamp-pick="' + esc(st.id) + '" title="' + esc(st.label) +
+        '" aria-pressed="' + (on ? 'true' : 'false') + '">' + stampPreviewHtml(st) +
+        '<small>' + esc(st.label) + '</small></button>';
+    });
+    html += '</div>';
+  });
+  const customs = store.stamps || [];
+  if (customs.length) {
+    html += '<h5 class="stamp-cat">自訂圖章</h5><div class="stamp-grid">';
+    customs.forEach((cs, i) => {
+      const label = cs.text || '圖片圖章';
+      const inner = cs.dataUrl
+        ? '<img class="stamp-preview-img" src="' + escapeAttr(cs.dataUrl) + '" alt="">'
+        : '<span class="stamp-preview" style="border:2.5px solid #c62828;border-radius:3px;color:#c62828">' +
+          esc(label.slice(0, 12)) + '</span>';
+      const on = sel && sel.value === 'custom:' + i;
+      html += '<button type="button" class="stamp-card' + (on ? ' active' : '') +
+        '" data-stamp-pick="custom:' + i + '" title="' + esc(label) +
+        '" aria-pressed="' + (on ? 'true' : 'false') + '">' + inner +
+        '<small>' + esc(label.slice(0, 16)) + '</small></button>';
+    });
+    html += '</div>';
+  }
+  html += '<div class="row"><button type="button" id="stamp-grid-custom">＋ 自訂圖章</button></div>';
+  await showModal('圖章樣式庫', '<div class="stamp-lib">' + html + '</div>', '關閉', () => {
+    document.querySelectorAll('#modal-body [data-stamp-pick]').forEach(el =>
+      el.addEventListener('click', () => {
+        if (sel) sel.value = el.dataset.stampPick;
+        syncStampLabel();
+        setTool('stamp');
+        status('已選圖章：' + ($('#stamp-current-label') || {}).textContent + '，點頁面蓋章');
+        const okBtn = $('#modal-ok'); if (okBtn) okBtn.click();
+      }));
+    const customBtn = $('#stamp-grid-custom');
+    if (customBtn) customBtn.addEventListener('click', () => {
+      const okBtn = $('#modal-ok'); if (okBtn) okBtn.click();
+      if (actions.customStamp) actions.customStamp();
+    });
+  });
+  } finally { stampGridOpen = false; }
+}
 async function calloutStylesFlow() {
+  if (calloutGridOpen) return;
+  calloutGridOpen = true;
+  try {
   const grid = window.CalloutCore.STYLES.map(st =>
-    '<button type="button" class="callout-style-btn" data-style="' + st.name + '" title="' + st.name + '">' +
+    '<button type="button" class="callout-style-btn' + (st.name === calloutStyleName ? ' active' : '') + '" data-style="' + st.name + '" title="' + st.name + '" aria-pressed="' + (st.name === calloutStyleName ? 'true' : 'false') + '">' +
     '<span class="cs-box cs-' + (st.shape || 'rect') + (st.borderStyle === 'dotted' ? ' cs-dotted' : st.dashed ? ' cs-dashed' : '') + (st.borderStyle === 'double' ? ' cs-double' : '') +
     '" style="border-color:' + st.color + ';background:' + (st.fill || '#fff') +
     ';color:' + (st.textColor || (st.fill ? '#fff' : st.color)) + ';border-width:' + (st.lineWidthMul > 1.5 ? 4 : 2) + 'px">T</span>' +
@@ -5072,13 +5180,13 @@ async function calloutStylesFlow() {
   const leaderOpts = window.CalloutCore.LEADER_STYLES.map(st =>
     '<option value="' + st.value + '"' +
     (calloutLeaderStyle === st.value ? ' selected' : '') + '>' + st.label + '</option>').join('');
-  const p = showModal('標註樣式庫', '<div class="callout-style-grid">' + grid + '</div>' +
+  await showModal('標註樣式庫', '<div class="callout-style-grid">' + grid + '</div>' +
     '<div class="callout-lib-controls">' +
     '<label class="clc-field"><span>箭頭樣式</span><select id="callout-lib-arrow">' + arrowOpts + '</select></label>' +
     '<label class="clc-field"><span>箭頭大小</span><input id="callout-lib-arrow-size" type="number" min="0.4" max="3" step="0.1" value="' + calloutArrowSize + '"></label>' +
      '<label class="clc-field"><span>引線線型</span><select id="callout-lib-leader">' + leaderOpts + '</select></label>' +
     '<label class="clc-field"><span>引線形狀</span><select id="callout-lib-leader-shape">' + leaderShapeOpts + '</select></label></div>' +
-    '<p class="hint">點選樣式即用：之後在頁面上先點目標、再拖出文字框。已選取標註時直接套用到該標註；箭頭樣式/大小/引線隨選即時套用。</p>', '關閉');
+    '<p class="hint">點選樣式即用：之後在頁面上先點目標、再拖出文字框。已選取標註時直接套用到該標註；箭頭樣式/大小/引線隨選即時套用。</p>', '關閉', () => {
   const applyLibArrow = () => {
     calloutArrowStyle = $('#callout-lib-arrow').value;
     calloutArrowSize = window.CalloutCore.clampArrowSize($('#callout-lib-arrow-size').value);
@@ -5099,7 +5207,7 @@ async function calloutStylesFlow() {
     if (el) { el.addEventListener('change', applyLibArrow);
       el.addEventListener('input', applyLibArrow); }
   });
-  document.querySelectorAll('.callout-style-btn').forEach(btn => {
+  document.querySelectorAll('#modal-body .callout-style-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const st = window.CalloutCore.styleByName(btn.dataset.style);
       calloutStyleName = st.name;
@@ -5119,7 +5227,8 @@ async function calloutStylesFlow() {
       const okBtn = $('#modal-ok'); if (okBtn) okBtn.click();
     });
   });
-  await p;
+  });
+  } finally { calloutGridOpen = false; }
 }
 function pageDimsOf(pi) {
   const page = pages[pi];
@@ -5189,6 +5298,7 @@ async function pasteClipboardAt(pageIdx, px, py) {
 }
 const actions = {
   calloutStyles: () => calloutStylesFlow(),
+  stampGrid: () => stampGridFlow(),
   pasteClipboard: (pi, x, y) => pasteClipboardAt(pi, x, y),
   closeDoc: () => closeDoc(),
   open: () => openFlow(false),
@@ -5456,11 +5566,8 @@ const actions = {
     status('朗讀中…');
   },
   readStop: () => { speechSynthesis.cancel(); status('已停止朗讀'); },
-  dark: () => {
-    document.body.classList.toggle('dark');
-    store.prefs.dark = document.body.classList.contains('dark');
-    window.api.storeSet({ prefs: store.prefs });
-  },
+  dark: () => setTheme(true),
+  light: () => setTheme(false),
 
   /* 編輯 */
   searchReplace: () => { showSide('search'); $('#search-input').focus(); },
@@ -5651,24 +5758,28 @@ const actions = {
   sign: signatureFlow,
   image: imageFlow,
   customStamp: async () => {
-    const okPromise = showModal('自訂圖章',
+    let pickedImage = null;
+    /* onShow 綁定：從圖章格狀視窗點「＋自訂圖章」進來時本視窗會排隊，
+       立刻綁會綁不到 #cs-image（死按鈕），顯示後綁才正確（#156 審查同類）。 */
+    const ok = await showModal('自訂圖章',
       '<div class="row"><label>圖章文字</label><input id="cs-text" type="text" placeholder="如：{姓名} 已核准 {日期}"></div>' +
       '<p class="hint">可用占位符 {日期} {時間} {姓名}，蓋章時自動填入。姓名在「工具 → 偏好設定」設定。</p>' +
       '<div class="row"><label>或用圖片圖章</label><button id="cs-image" type="button">選擇圖片…</button></div>' +
-      '<div class="hint" id="cs-list">' + (store.stamps || []).map((s, i) => (i + 1) + '. ' + esc(s.text || '圖片圖章')).join('<br>') + '</div>');
-    let pickedImage = null;
-    const imgBtn = $('#cs-image');
-    if (imgBtn) imgBtn.addEventListener('click', async () => {
-      const img = await window.api.openImage();
-      if (img) { pickedImage = img.dataUrl; imgBtn.textContent = '已選圖片：' + img.name; }
-    });
-    const ok = await okPromise;
+      '<div class="hint" id="cs-list">' + (store.stamps || []).map((s, i) => (i + 1) + '. ' + esc(s.text || '圖片圖章')).join('<br>') + '</div>',
+      undefined, () => {
+        const imgBtn = $('#cs-image');
+        if (imgBtn) imgBtn.addEventListener('click', async () => {
+          const img = await window.api.openImage();
+          if (img) { pickedImage = img.dataUrl; imgBtn.textContent = '已選圖片：' + img.name; }
+        });
+      });
     if (!ok) return;
     if (pickedImage) {
       store.stamps = (store.stamps || []).concat([{ dataUrl: pickedImage }]);
       await window.api.storeSet({ stamps: store.stamps });
       refreshStampOptions();
       $('#opt-stamp').value = 'custom:' + (store.stamps.length - 1);
+      syncStampLabel();
       setTool('stamp');
       status('圖片圖章已加入圖章庫，點頁面蓋章');
       return;
@@ -5679,6 +5790,7 @@ const actions = {
     await window.api.storeSet({ stamps: store.stamps });
     refreshStampOptions();
     $('#opt-stamp').value = 'custom:' + (store.stamps.length - 1);
+    syncStampLabel();
     setTool('stamp');
     status('自訂圖章已加入圖章庫，點頁面蓋章');
   },
@@ -5869,6 +5981,7 @@ function refreshStampOptions() {
   const legacy = window.StampCore && window.StampCore.byId(current);
   sel.value = Array.from(sel.options).some(o => o.value === current)
     ? current : (legacy ? legacy.id : 'approved');
+  syncStampLabel();
 }
 
 Object.assign(actions, {
@@ -6873,6 +6986,7 @@ Object.assign(actions, {
     store.prefs.author = $('#pref-author').value.trim();
     store.prefs.dark = $('#pref-dark').checked;
     document.body.classList.toggle('dark', store.prefs.dark);
+    syncThemeButtons();
     await window.api.storeSet({ prefs: store.prefs });
     status('偏好設定已儲存');
   },
@@ -6898,7 +7012,12 @@ function bindUI() {
     $$('.panel').forEach(p => p.classList.toggle('active', p.dataset.panel === tab.dataset.tab));
   }));
   $$('#side-tabs button, #side-tabs2 button').forEach(b => b.addEventListener('click', () => showSide(b.dataset.side)));
-  $$('.tool').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  $$('.tool').forEach(b => b.addEventListener('click', () => {
+    setTool(b.dataset.tool);
+    /* #149 標註框按鈕：跳格狀樣式預覽，點選樣式後即以該樣式標註；
+       直接關閉樣式庫則保留標註工具（原行為）。 */
+    if (b.id === 'btn-callout') calloutStylesFlow();
+  }));
   /* v12 形狀樣式：粗細/填滿透明度滑桿與數值互相同步，填滿關閉時停用填滿色/透明度 */
   const syncStylePair = (rangeSel, numSel) => {
     const r = $(rangeSel), n = $(numSel);
@@ -7077,6 +7196,7 @@ async function init() {
     store.dict = store.dict || [];
   } catch (e) { /* ignore */ }
   if (store.prefs.dark) document.body.classList.add('dark');
+  syncThemeButtons();
   syncToolHighlight(tool);
   refreshStampOptions();
   renderRecent();
@@ -7104,7 +7224,7 @@ window.AppBridge = {
   openDocument, pushHistory, buildAnnotList, buildFormPanel, renderPage,
   drawOverlay, esc, escapeAttr, defaultSaveName, renderFormLayer,
   getFontBytes: async () => { if (!fontBytes) fontBytes = await window.api.readFont(); return fontBytes; },
-  addAnn, setTool, disarmDrawingTool, refreshAll, buildThumbs, renderOutline, closeDoc, showWelcome,
+  addAnn, setTool, disarmDrawingTool, syncThemeButtons, syncStampLabel, refreshAll, buildThumbs, renderOutline, closeDoc, showWelcome,
   setCurrent: (i) => { current = i; },
   get tool() { return tool; },
   get selectedId() { return selectedId; },
