@@ -283,6 +283,9 @@
           const c = duplicate(a, 14, -14); page.anns.push(c);
           B.selectedId = c.id; B.multiSel.clear(); B.multiSel.add(c.id);
           redraw(); B.buildAnnotList(); B.updateProps(); } },
+      ...((a.dataUrl && a.w > 0 && a.h > 0)
+        ? [{ label: '複製圖片（保留大小）',
+             fn: () => B.actions.copyImage && B.actions.copyImage() }] : []),
       { label: '刪除', fn: () => B.deleteSelected() },
       { label: '屬性（右側面板）', fn: () => B.updateProps() },
       '-',
