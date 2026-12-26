@@ -20,7 +20,8 @@
     ['id', '印尼文'],
     ['fr', '法文'],
     ['de', '德文'],
-    ['es', '西班牙文']
+    ['es', '西班牙文'],
+    ['ru', '俄文']
   ];
   function languageLabel(code) {
     for (var i = 0; i < LANGUAGES.length; i++)
