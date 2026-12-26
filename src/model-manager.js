@@ -582,10 +582,11 @@ function isMtpAux(name) {
   return /(^|[/\\_-])mtp([/_.-]|$)/.test(n) &&
     (/^mtp[/_-]/.test(base) || n.includes('/mtp/') || /mtp[-_]draft|draft[-_]mtp/.test(n));
 }
+function isLora(name) { return /(^|[/\\_-])(lora|adapter)([/_.-]|$)/i.test(String(name || '')); }
 function hasBuiltinMtp(name) {
   return !isAuxModel(name) && /(^|[/\\_-])mtp([/_.-]|$)/i.test(String(name || ''));
 }
-function isAuxModel(name) { return isMmproj(name) || isDflash(name) || isMtpAux(name); }
+function isAuxModel(name) { return isMmproj(name) || isDflash(name) || isMtpAux(name) || isLora(name); }
 function quantTagOf(name) {
   const q = String(name || '').toUpperCase();
   const m = q.match(/Q4_K_M|Q8_0|Q6_K|Q5_K_M|Q4_K_S|IQ2_[A-Z]+|IQ3_[A-Z]+|BF16|F16|NVFP4/);
@@ -598,7 +599,7 @@ const AUX_MIN_BYTES = 50 * 1024 * 1024;
 function familyKey(name) {
   return String(name || '').split(/[\\/]/).pop().toLowerCase()
     .replace(/\.gguf$/i, '')
-    .replace(/(^|[-_])(dflash\d*|mtp|mmproj|draft)(?=[-_]|$)/g, '$1')
+    .replace(/(^|[-_])(dflash\d*|mtp|mmproj|draft|lora|adapter)(?=[-_]|$)/g, '$1')
     .replace(/[-_](ud-)?(iq\d+(_[a-z]+)?|q\d+(_k(_[msl])?|_\d)?|bf16|f16|f32|nvfp4)(?=[-_.]|$)/gi, '')
     .replace(/[-_]+/g, '-').replace(/^-|-$/g, '');
 }
@@ -617,7 +618,7 @@ function auxApplicable(auxName, mainName, size) {
 function classifyAux(files, mainName) {
   const applicable = [], inapplicable = [];
   for (const f of files || []) {
-    if (!isAuxModel(f.name) || !/\.gguf$/i.test(f.name)) continue;
+    if (!isAuxModel(f.name) || isLora(f.name) || !/\.gguf$/i.test(f.name)) continue;
     const r = auxApplicable(f.name, mainName, f.size);
     (r.ok ? applicable : inapplicable).push(Object.assign({}, f, { reason: r.reason }));
   }
@@ -636,7 +637,7 @@ function pruneInapplicableAux(modelPath) {
       const full = path.join(d, n);
       let st; try { st = fs.statSync(full); } catch (e) { continue; }
       if (st.isDirectory() && /^(dflash|mtp)$/i.test(n) && !prefix) { scan(full, n + '/'); continue; }
-      if (!st.isFile() || !isAuxModel(n) || isMmproj(n) || !/\.gguf$/i.test(n)) continue;
+      if (!st.isFile() || !isAuxModel(n) || isMmproj(n) || isLora(n) || !/\.gguf$/i.test(n)) continue;
       const r = auxApplicable(n, mainName, st.size);
       if (r.ok) { kept.push(prefix + n); continue; }
       /* 同資料夾其他主模型適用的加速檔不刪，只刪太小殘檔與無主模型對應者 */
@@ -693,13 +694,13 @@ function findMtpPair(files, mainName) { return pickAux(files, mainName, isMtpAux
 /* deviceOpts: {device:'cpu'|'gpu', gpuIndex, gpuLayers} 已由
    resolveDevice 驗證；此處再白名單化，避免任意參數注入。
    CPU: --n-gpu-layers 0；GPU: --device Vulkan<idx> --n-gpu-layers <n> */
-function buildLlamaArgs(modelPath, port, mmprojPath, deviceOpts, draftPath) {
-  return buildLlamaArgsWithNotes(modelPath, port, mmprojPath, deviceOpts, draftPath).args;
+function buildLlamaArgs(modelPath, port, mmprojPath, deviceOpts, draftPath, loraPath) {
+  return buildLlamaArgsWithNotes(modelPath, port, mmprojPath, deviceOpts, draftPath, loraPath).args;
 }
 /* 同 buildLlamaArgs，另回傳略過不適用輔助檔的說明（啟動訊息明說）。
    #138：挑選了但與主模型家族不對應/太小的加速檔直接略過，
    不讓它弄壞啟動；適用但載入仍失敗時由 startLlama 退回停用重啟。 */
-function buildLlamaArgsWithNotes(modelPath, port, mmprojPath, deviceOpts, draftPath) {
+function buildLlamaArgsWithNotes(modelPath, port, mmprojPath, deviceOpts, draftPath, loraPath) {
   const notes = [];
   const args = ['--model', String(modelPath), '--host', '127.0.0.1',
     '--port', String(parseInt(port, 10) || LLAMA_DEFAULT_PORT)];
@@ -730,6 +731,14 @@ function buildLlamaArgsWithNotes(modelPath, port, mmprojPath, deviceOpts, draftP
   } else if (!isAuxModel(modelPath) && draftPath === '__builtin__' && hasBuiltinMtp(modelPath)) {
     /* 內建 MTP head：不需輔助檔，啟動自動啟用推測解碼 */
     args.push('--spec-type', 'draft-mtp', '--spec-draft-n-max', '15');
+  }
+  /* LoRA 由使用者自行挑選：未選（null/false/空）就不套用，不自動配對。
+     明確選了就帶入 --lora；與主模型不相容導致載入失敗時，
+     startLlama 退回不用 LoRA 重啟並明說。 */
+  const lora = (typeof loraPath === 'string' && loraPath) ? loraPath : '';
+  if (lora && !isAuxModel(modelPath)) {
+    if (isLora(lora) && /\.gguf$/i.test(lora)) args.push('--lora', String(lora));
+    else notes.push('已略過挑選的 LoRA 檔（不是 LoRA GGUF）：' + path.basename(lora));
   }
   const d = deviceOpts || {};
   if (d.device === 'gpu') {
@@ -846,6 +855,40 @@ function listLocalModels(dir) {
   const complete = new Set(out.filter(m => !m.partial).map(m => m.path));
   return out.filter(m => !m.partial || !complete.has(m.path))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/* 刪除模型檔：auxOnly=true 只刪使用者選到的單一輔助檔（視覺/加速/LoRA），
+   不連主模型或其他輔助檔一起刪；auxOnly=false 刪主模型與同資料夾輔助檔。
+   路徑必須在模型資料夾內，auxOnly 只接受輔助檔 GGUF，避免誤刪主模型。 */
+function deleteModelFiles(opts) {
+  opts = opts || {};
+  const dir = path.resolve(String(opts.dir || ''));
+  const target = path.resolve(String(opts.path || ''));
+  if (!opts.dir || !opts.path || target === dir ||
+      !target.startsWith(dir + path.sep))
+    throw new Error('拒絕刪除模型資料夾外的檔案');
+  if (opts.auxOnly) {
+    if (!isAuxModel(path.basename(target)) || !/\.gguf$/i.test(target))
+      throw new Error('拒絕刪除：不是視覺/加速/LoRA 輔助檔');
+    fs.rmSync(target, { force: true });
+    return [target];
+  }
+  const deleted = [];
+  const parent = path.dirname(target);
+  let names = [];
+  try { names = fs.readdirSync(parent); } catch (e) {}
+  for (const n of names) {
+    const p = path.join(parent, n);
+    if (p === target || isAuxModel(n) || n.endsWith('.part') || n === '.model.json') {
+      fs.rmSync(p, { force: true });
+      deleted.push(p);
+    }
+  }
+  if (!deleted.includes(target)) {
+    fs.rmSync(target, { force: true });
+    deleted.push(target);
+  }
+  return deleted;
 }
 
 /* ---------- llama-server 偵測 ---------- */
@@ -1462,10 +1505,11 @@ function createInferenceManager(deps) {
         port = await findFreePort(0);
         continue;
       }
-      const built = buildLlamaArgsWithNotes(modelPath, port, opts.noMmproj ? false : (opts.mmprojPath || null), dev, opts.noDflash ? false : (opts.draftPath || null));
+      const built = buildLlamaArgsWithNotes(modelPath, port, opts.noMmproj ? false : (opts.mmprojPath || null), dev, opts.noDflash ? false : (opts.draftPath || null), opts.noLora ? false : (opts.loraPath || null));
       const args = built.args;
       const usedMmproj = args.includes('--mmproj');
       const usedDflash = args.includes('--model-draft') || args.includes('draft-mtp');
+      const usedLora = args.includes('--lora');
       const auxName = flag => { const i = args.indexOf(flag); return i >= 0 ? path.basename(args[i+1]) : ''; };
       const errContext = { serverPath, modelPath, args,
         cwd: path.dirname(serverPath),
@@ -1479,7 +1523,7 @@ function createInferenceManager(deps) {
           { windowsHide: true, cwd: path.dirname(serverPath) });
       } catch (e) {
         const err = describeLlamaExit({ kind: 'error', error: e }, '', errContext);
-        err.device = dev.device; err.usedMmproj = usedMmproj; err.usedDflash = usedDflash;
+        err.device = dev.device; err.usedMmproj = usedMmproj; err.usedDflash = usedDflash; err.usedLora = usedLora;
         err.startFailureKind = 'spawn-error';
         throw err;
       }
@@ -1520,8 +1564,9 @@ function createInferenceManager(deps) {
           deviceNote: dev.note +
             (usedMmproj ? '；輔助檔・視覺 mmproj 已配對（' + auxName('--mmproj') + '）' : '') +
             (usedDflash ? '；輔助檔・' + (isMtpAux(auxName('--model-draft')) ? 'MTP' : 'DFlash') + ' 加速已配對（' + auxName('--model-draft') + '）' : '') +
+            (usedLora ? '；輔助檔・LoRA 已套用（' + auxName('--lora') + '）' : '') +
             (built.notes.length ? '；' + built.notes.join('；') : ''),
-          mmproj: auxName('--mmproj'), dflash: auxName('--model-draft'),
+          mmproj: auxName('--mmproj'), dflash: auxName('--model-draft'), lora: auxName('--lora'),
           specType: auxName('--spec-type'),
           pid: thisChild.pid || null,
           startedAt: new Date().toISOString()
@@ -1535,7 +1580,7 @@ function createInferenceManager(deps) {
         child = null;
         lastError = describeLlamaExit(exited, childLogTail, errContext);
         lastError.device = dev.device;
-        lastError.usedMmproj = usedMmproj; lastError.usedDflash = usedDflash;
+        lastError.usedMmproj = usedMmproj; lastError.usedDflash = usedDflash; lastError.usedLora = usedLora;
         /* #138 退回判斷依據：程序結束（exit）才退回輔助檔；
            spawn 錯誤（error）拿掉輔助檔也沒用，不退回。 */
         lastError.startFailureKind =
@@ -1552,7 +1597,7 @@ function createInferenceManager(deps) {
         logTail + '【錯誤詳情】llama-server：' + serverPath + '；模型：' + modelPath +
         '；啟動參數：' + args.join(' ') + '；工作目錄：' + path.dirname(serverPath) + '。');
       timeoutErr.device = dev.device;
-      timeoutErr.usedMmproj = usedMmproj; timeoutErr.usedDflash = usedDflash;
+      timeoutErr.usedMmproj = usedMmproj; timeoutErr.usedDflash = usedDflash; timeoutErr.usedLora = usedLora;
       timeoutErr.startFailureKind = 'timeout';
       timeoutErr.logTail = childLogTail;
       throw timeoutErr;
@@ -1569,7 +1614,7 @@ function createInferenceManager(deps) {
   async function startLlama(opts) {
     let cur = Object.assign({}, opts);
     const notes = [];
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 6; attempt++) {
       try {
         const r = await startLlamaOnce(cur);
         if (notes.length) {
@@ -1586,6 +1631,12 @@ function createInferenceManager(deps) {
           notes.push('DFlash/MTP 加速輔助檔載入失敗，已自動改為不用加速啟動' +
             '（主模型正常使用，請確認 dflash 與主模型版本對應）');
           cur = Object.assign({}, cur, { noDflash: true });
+          continue;
+        }
+        if (!cur.noLora && e && e.usedLora && exitedOrTimedOut) {
+          notes.push('LoRA 載入失敗，已自動改為不用 LoRA 啟動' +
+            '（主模型正常使用，請確認 LoRA 與主模型家族/版本對應）');
+          cur = Object.assign({}, cur, { noLora: true });
           continue;
         }
         if (!cur.noMmproj && e && e.usedMmproj && exitedOrTimedOut) {
@@ -1680,7 +1731,7 @@ module.exports = {
   llamaRuntimeDir, llamaRuntimeServerPath, llamaRuntimeInfo,
   bundledLlamaDirs, bundledLlamaServerPath, findFreePort, isPortInUseLog,
   installLlamaRuntime, extractRuntimeZip, isRuntimeEntry, buildLlamaArgs, buildLlamaArgsWithNotes,
-  isMmproj, isDflash, isMtpAux, hasBuiltinMtp, isAuxModel, findMmprojPair, findDflashPair, findMtpPair, siblingMmproj, siblingDflash, siblingMtp, familyKey, auxApplicable, classifyAux, pruneInapplicableAux, AUX_MIN_BYTES,
+  isMmproj, isDflash, isMtpAux, isLora, hasBuiltinMtp, isAuxModel, deleteModelFiles, findMmprojPair, findDflashPair, findMtpPair, siblingMmproj, siblingDflash, siblingMtp, familyKey, auxApplicable, classifyAux, pruneInapplicableAux, AUX_MIN_BYTES,
   createInferenceManager, defaultInference, describeLlamaExit, systemSpecs,
   LLAMA_CORE_FILES, checkLlamaServerFiles, llamaFilesError,
   VC_REDIST_URL: LlmCore.VC_REDIST_URL

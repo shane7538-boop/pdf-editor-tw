@@ -168,7 +168,9 @@ function modelFileNote(f) {
       ? '輔助檔・DFlash 草稿模型（備選加速）：推測解碼加速用，不能單獨聊天/啟動，必須搭配對應主模型；與 MTP 選一種就好、不用兩個一起下載使用，由你自行勾選（會多佔記憶體）'
       : cls.auxType === 'mtp'
         ? '輔助檔・MTP 草稿模型（★ 優先建議的加速）：推測解碼加速用、較穩省記憶體，不能單獨聊天/啟動，必須搭配對應主模型；與 DFlash 選一種就好，由你自行勾選（會多佔記憶體）'
-        : '輔助檔・' + cls.label + '：不能單獨啟動，需搭配主模型，由你自行勾選';
+        : cls.auxType === 'adapter'
+          ? '輔助檔・LoRA 適配器：調整主模型行為/風格，不能單獨啟動；下載後不會自動套用，要到「我的模型」的 LoRA 選單自行挑選，選「不使用」就不套用'
+          : '輔助檔・' + cls.label + '：不能單獨啟動，需搭配主模型，由你自行勾選';
   return role + quantText +
     '。注意：這裡的量化只代表輔助檔本身精度，不代表主模型品質較好';
 }
@@ -197,7 +199,7 @@ function pickAuxPair(files, mainName, auxType) {
    太小（<50MB，疑似不適用）不標建議。只標註、不預勾、不自動配對，
    視覺/加速仍由使用者自行挑選。 */
 const AUX_MIN_BYTES = 50 * 1024 * 1024;
-function isTinyAux(f) { return !!(f && f.size && f.size < AUX_MIN_BYTES); }
+function isTinyAux(f) { return !!(f && f.size && f.size < AUX_MIN_BYTES && classifyModelFile(f.name).auxType !== 'adapter'); }
 function recommendedAux(files, mainName, auxType) {
   const usable = (files || []).filter(f => !isTinyAux(f));
   return pickAuxPair(usable, mainName, auxType);
@@ -211,6 +213,8 @@ function auxRecommendReason(f, mainName, auxType) {
     return '視覺投影建議 F16/BF16 精度';
   if ((auxType === 'dflash' || auxType === 'mtp') && /Q4_K_M/i.test(f.name))
     return '加速草稿建議 Q4_K_M，速度與品質平衡';
+  if (auxType === 'adapter')
+    return 'LoRA 要與主模型同家族/版本才適合套用，下載後自行挑選、不自動套用';
   return '此類別最適合搭配這個主模型';
 }
 /* 加速建議：MTP 優先（較穩、省記憶體），沒有 MTP 才建議 DFlash；
@@ -225,6 +229,7 @@ function auxPriorityNote(auxType, hasMtp) {
   if (auxType === 'dflash') return hasMtp
     ? '備選加速（與 MTP 二選一，不用兩個一起下載）'
     : '★ 建議下載（加速；與 MTP 二選一）';
+  if (auxType === 'adapter') return 'LoRA 適配器，自行決定是否下載；下載後不會自動套用，要自行挑選';
   return '自行決定是否下載';
 }
 function pairedAux(m, list, auxType) {
@@ -920,6 +925,7 @@ function isVisionModel(m) {
 function pairedMmproj(m, list) { return pairedAux(m, list, 'mmproj'); }
 function pairedDflash(m, list) { return pairedAux(m, list, 'dflash'); }
 function pairedMtp(m, list) { return pairedAux(m, list, 'mtp'); }
+function pairedLora(m, list) { return pairedAux(m, list, 'adapter'); }
 function mmprojState(m, list) {
   if (!isVisionModel(m)) return { vision: false, paired: null, missing: false };
   const paired = pairedMmproj(m, list);
@@ -987,13 +993,14 @@ async function supplementAuxAll(model) {
       .map(f => {
         const type = classifyModelFile(f.name).auxType;
         const rec = recommendedAux(detail.files, model.name, type);
-        const isRec = !!(rec && rec.name === f.name &&
+        const isRec = !!(rec && rec.name === f.name && type !== 'adapter' &&
           !(type === 'dflash' && hasMtp && recommendedAux(detail.files, model.name, 'mtp')));
         return { type, label: classifyModelFile(f.name).label, file: f,
           recommended: isRec, hasMtp,
           have: type === 'mmproj' ? pairedMmproj(model)
             : type === 'dflash' ? pairedDflash(model)
-            : type === 'mtp' ? pairedMtp(model) : null };
+            : type === 'mtp' ? pairedMtp(model)
+            : type === 'adapter' ? pairedLora(model) : null };
       });
   } catch (e) {
     msg('查詢輔助檔失敗：' + errText(e));
@@ -1012,7 +1019,7 @@ async function supplementAuxAll(model) {
       (isTinyAux(x.file) ? '，太小疑似不適用' : '') +
       (x.have ? '，同資料夾已有同類輔助檔' : '') + '）</label><br>').join('') +
     '</p><p class="hint">輔助檔不能單獨啟動，會存到主模型同一資料夾，下載後請在已下載清單自行挑選使用' +
-    '（mmproj 提供視覺、MTP 優先加速、DFlash 為備選，MTP 與 DFlash 選一種就好，會多佔記憶體）。</p>',
+    '（mmproj 提供視覺、MTP 優先加速、DFlash 為備選，MTP 與 DFlash 選一種就好；LoRA 下載後不會自動套用，要自行挑選，會多佔記憶體）。</p>',
     '下載勾選的輔助檔', () => {
       document.querySelectorAll('[data-aux-sup]').forEach(cb => cb.addEventListener('change', () => {
         pairs[Number(cb.dataset.auxSup)].chosen = cb.checked;
@@ -1047,7 +1054,7 @@ function setAuxChoice(m, patch) {
 function auxFamilyKey(name) {
   return String(name || '').split(/[\\/]/).pop().toLowerCase()
     .replace(/\.gguf$/i, '')
-    .replace(/(^|[-_])(dflash\d*|mtp|mmproj|draft)(?=[-_]|$)/g, '$1')
+    .replace(/(^|[-_])(dflash\d*|mtp|mmproj|draft|lora|adapter)(?=[-_]|$)/g, '$1')
     .replace(/[-_](ud-)?(iq\d+(_[a-z]+)?|q\d+(_k(_[msl])?|_\d)?|bf16|f16|f32|nvfp4)(?=[-_.]|$)/gi, '')
     .replace(/[-_]+/g, '-').replace(/^-|-$/g, '');
 }
@@ -1069,32 +1076,48 @@ function auxSelectHtml(m, i) {
   const ch = auxChoice(m);
   const visionOpts = auxOptions(m, ['mmproj']);
   const accelOpts = auxOptions(m, ['dflash','mtp']);
+  const loraOpts = auxOptions(m, ['adapter']);
   const recVision = recommendedAux(visionOpts, m.name, 'mmproj');
   const recAccel = recommendedAccel(accelOpts, m.name);
-  const opt = (list, cur, rec, isAccel) => '<option value="">不使用</option>' + list.map(x =>
+  const opt = (list, cur, rec, kind) => '<option value="">不使用</option>' + list.map(x =>
     '<option value="' + esc(x.path) + '"' + (cur === x.path ? ' selected' : '') + '>' +
     (rec && x.path === rec.path ? '★ 建議・' : '') +
     esc(x.name) + '（' + fmtBytes(x.size) +
     (isTinyAux(x) ? '，太小疑似不適用'
-      : isAccel && !auxApplicableUi(x.name, m.name, x.size)
-        ? '，與主模型家族不對應，啟動時會略過' : '') + '）</option>').join('');
+      : kind === 'accel' && !auxApplicableUi(x.name, m.name, x.size)
+        ? '，與主模型家族不對應，啟動時會略過'
+        : kind === 'lora' && !auxApplicableUi(x.name, m.name, 0)
+          ? '，與主模型家族可能不對應，套用失敗會自動不用 LoRA 啟動' : '') + '）</option>').join('');
   const recAccelType = recAccel ? classifyModelFile(recAccel.name).auxType : '';
+  const deleteBtn = (kind, selectedPath) =>
+    '<button type="button" class="mm-btn-danger" data-delete-aux="' + i +
+    '" data-aux-kind="' + kind + '" title="刪除目前選到的檔案（只刪這個檔案）"' +
+    (!selectedPath || selectedPath === '__builtin__' ? ' disabled' : '') + '>刪除</button>';
+  const row = (label, attr, kind, optionsHtml, selectedPath) =>
+    '<div class="mm-aux-row"><label class="hint">' + label + ' <select data-aux-' + attr + '="' + i + '">' +
+    optionsHtml + '</select></label>' + deleteBtn(kind, selectedPath) + '</div>';
   return '<div class="mm-aux-select">' +
-    '<label class="hint">視覺模型 <select data-aux-vision="' + i + '">' +
-    opt(visionOpts, ch.mmprojPath, recVision) + '</select></label>' +
+    row('視覺模型', 'vision', 'vision',
+      opt(visionOpts, ch.mmprojPath, recVision, 'vision'), ch.mmprojPath) +
     '<span class="hint">' + (recVision
       ? '★ 建議使用視覺模型：' + esc(recVision.name) + '（' +
         esc(auxRecommendReason(recVision, m.name, 'mmproj')) + '）'
       : '視覺模型：尚無可建議的 mmproj，可到搜尋下載自行勾選') + '</span>' +
-    '<label class="hint">加速模型 <select data-aux-accel="' + i + '">' +
-    (hasBuiltinMtp(m.name) ? '<option value="__builtin__"' + (ch.draftPath === '__builtin__' ? ' selected' : '') + '>內建 MTP</option>' : '') +
-    opt(accelOpts, ch.draftPath, recAccel, true) + '</select></label>' +
+    row('加速模型', 'accel', 'accel',
+      (hasBuiltinMtp(m.name) ? '<option value="__builtin__"' + (ch.draftPath === '__builtin__' ? ' selected' : '') + '>內建 MTP</option>' : '') +
+      opt(accelOpts, ch.draftPath, recAccel, 'accel'), ch.draftPath) +
     '<span class="hint">' + (recAccel
       ? '★ 建議使用加速模型：' + esc(recAccel.name) + '（' +
         (recAccelType === 'mtp' ? 'MTP 優先，較穩省記憶體' : 'DFlash 備選') +
         '；MTP 與 DFlash 選一種就好）'
       : '加速模型：尚無可建議的 MTP/DFlash，可到搜尋下載自行勾選（MTP 優先）') +
-    '。自行挑選，不自動配對。</span></div>';
+    '。自行挑選，不自動配對。</span>' +
+    row('LoRA', 'lora', 'lora',
+      opt(loraOpts, ch.loraPath, null, 'lora'), ch.loraPath) +
+    '<span class="hint">' + (loraOpts.length
+      ? 'LoRA 下載後不會自動套用；選了才套用，選「不使用」就不套用。'
+      : 'LoRA：尚無已下載的 LoRA，可到搜尋下載自行勾選；下載後不會自動套用。') +
+    '每個選單後面的「刪除」只刪除目前選到的檔案。</span></div>';
 }
 function renderLocal() {
   const box = $('#mm-local', panel);
@@ -1130,6 +1153,9 @@ function renderLocal() {
       ? ' <span class="hint">＋輔助檔・MTP 加速可用（' + esc(pairedMtp(m).name) + '，自行挑選使用）</span>'
       : (hasBuiltinMtp(m.name)
           ? ' <span class="hint">＋內建 MTP 加速（在加速模型選單挑選啟用）</span>' : '')) +
+    (pairedLora(m)
+      ? ' <span class="hint">＋輔助檔・LoRA 可用（' + esc(pairedLora(m).name) + '，自行挑選套用，不自動套用）</span>'
+      : '') +
     (m.partial ? '' : auxSelectHtml(m, i)) +
     '<br><span class="hint">' +
     (m.partial
@@ -1144,18 +1170,15 @@ function renderLocal() {
       : (runningInf && runningInf.kind === 'llama' && runningInf.model === m.name
           ? '<span class="hint">運行中・埠 ' + runningInf.port + '</span>' +
             '<button data-stop-model="' + i + '">停止</button>'
-          : ((mmprojState(m).missing || (!pairedDflash(m) && !pairedMtp(m) && !hasBuiltinMtp(m.name)))
-              ? '<button data-mmproj="' + i + '">' +
-                (mmprojState(m).missing ? '補下載輔助檔（視覺/加速）' : '補下載加速輔助檔') +
-                '</button>' : '') +
+          : '<button data-mmproj="' + i + '">補下載輔助檔（視覺/加速/LoRA）</button>' +
              '<button class="mm-btn-primary" data-start="' + i + '">' +
             (runningInf ? '切換啟動（先停舊）' : '啟動') + '</button>')) +
-     '<button class="mm-btn-danger" data-delete-model="' + i + '" title="刪除模型檔案（含 mmproj/dflash/mtp 輔助檔）">刪除</button>' +
+     '<button class="mm-btn-danger" data-delete-model="' + i + '" title="刪除模型檔案（含 mmproj/dflash/mtp/LoRA 輔助檔）">刪除</button>' +
     '</div>').join('');
   box.querySelectorAll('[data-delete-model]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const m = localModels[Number(btn.dataset.deleteModel)];
-      if (!confirm('確定刪除模型「' + m.name + '」？同資料夾的 mmproj/dflash/mtp 輔助檔也會一併刪除，無法復原。')) return;
+      if (!confirm('確定刪除模型「' + m.name + '」？同資料夾的 mmproj/dflash/mtp/LoRA 輔助檔也會一併刪除，無法復原。')) return;
       try {
         if (runningInf) await stopInference();
         await window.api.modelDelete({ path: m.path, dir: prefs().modelDir || '' });
@@ -1164,14 +1187,52 @@ function renderLocal() {
       } catch (e) { msg('刪除失敗：' + errText(e)); }
     });
   });
+  const syncDeleteAuxBtn = (sel, kind) => {
+    const btn = sel.closest('.mm-aux-row') &&
+      sel.closest('.mm-aux-row').querySelector('[data-delete-aux][data-aux-kind="' + kind + '"]');
+    if (btn) btn.disabled = !sel.value || sel.value === '__builtin__';
+  };
   box.querySelectorAll('[data-aux-vision]').forEach(sel => sel.addEventListener('change', () => {
     setAuxChoice(localModels[Number(sel.dataset.auxVision)], { mmprojPath: sel.value });
+    syncDeleteAuxBtn(sel, 'vision');
     msg(sel.value ? '視覺模型已選：' + sel.options[sel.selectedIndex].text : '視覺模型：不使用');
   }));
   box.querySelectorAll('[data-aux-accel]').forEach(sel => sel.addEventListener('change', () => {
     setAuxChoice(localModels[Number(sel.dataset.auxAccel)], { draftPath: sel.value });
+    syncDeleteAuxBtn(sel, 'accel');
     msg(sel.value ? '加速模型已選：' + sel.options[sel.selectedIndex].text : '加速模型：不使用');
   }));
+  box.querySelectorAll('[data-aux-lora]').forEach(sel => sel.addEventListener('change', () => {
+    setAuxChoice(localModels[Number(sel.dataset.auxLora)], { loraPath: sel.value });
+    syncDeleteAuxBtn(sel, 'lora');
+    msg(sel.value ? 'LoRA 已選，啟動時套用：' + sel.options[sel.selectedIndex].text : 'LoRA：不使用');
+  }));
+  box.querySelectorAll('[data-delete-aux]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const m = localModels[Number(btn.dataset.deleteAux)];
+      const kind = btn.dataset.auxKind;
+      const field = kind === 'vision' ? 'mmprojPath' : kind === 'accel' ? 'draftPath' : 'loraPath';
+      const label = kind === 'vision' ? '視覺模型' : kind === 'accel' ? '加速模型' : 'LoRA';
+      const targetPath = auxChoice(m)[field] || '';
+      if (!targetPath || targetPath === '__builtin__') return;
+      const file = localModels.find(x => x.path === targetPath);
+      const fileName = file ? file.name : targetPath.split(/[\\/]/).pop();
+      if (!confirm('確定刪除' + label + '檔案「' + fileName + '」？只刪除這個檔案，不刪主模型和其他輔助檔，無法復原。')) return;
+      try {
+        if (runningInf) await stopInference();
+        await window.api.modelDelete({ path: targetPath, dir: prefs().modelDir || '', auxOnly: true });
+        for (const main of localModels.filter(x => !isAuxModelFile(x.name))) {
+          const ch = auxChoice(main);
+          const patch = {};
+          for (const f of ['mmprojPath', 'draftPath', 'loraPath'])
+            if (ch[f] === targetPath) patch[f] = '';
+          if (Object.keys(patch).length) setAuxChoice(main, patch);
+        }
+        msg('已刪除' + label + '檔案：' + fileName);
+        await refreshLocal();
+      } catch (e) { msg('刪除失敗：' + errText(e)); }
+    });
+  });
   box.querySelectorAll('[data-start]').forEach(btn => {
     btn.addEventListener('click', () => startLlama(localModels[Number(btn.dataset.start)]));
   });
@@ -1241,7 +1302,7 @@ async function showFiles(result) {
     const hasMtpFile = auxes.some(x => x.cls.auxType === 'mtp');
     const auxMark = (x, mainName) => {
       const rec = recommendedAux(detail.files, mainName, x.cls.auxType);
-      const isRec = !!(rec && rec.name === x.f.name &&
+      const isRec = !!(rec && rec.name === x.f.name && x.cls.auxType !== 'adapter' &&
         !(x.cls.auxType === 'dflash' && hasMtpFile &&
           recommendedAux(detail.files, mainName, 'mtp')));
       return (isRec ? '★ 建議下載・' : '') + auxPriorityNote(x.cls.auxType, hasMtpFile) +
@@ -1270,8 +1331,8 @@ async function showFiles(result) {
       '<h4>選擇檔案</h4>' +
       '<p class="hint">量化怎麼選：數字越大通常精度越高，檔案與記憶體也越大。' +
       'Q4_K_M 大小與品質平衡、一般最推薦；Q8_0／BF16 接近原始品質但很吃記憶體；' +
-      'Q2／Q3／IQ2 省空間但品質下降較明顯。輔助檔（mmproj 視覺／mtp 加速優先／dflash 備選加速，' +
-      'MTP 與 DFlash 選一種就好）的量化只代表輔助檔本身，不代表主模型品質；' +
+      'Q2／Q3／IQ2 省空間但品質下降較明顯。輔助檔（mmproj 視覺／mtp 加速優先／dflash 備選加速／LoRA 自行挑選套用，' +
+      'MTP 與 DFlash 選一種就好，LoRA 下載後不會自動套用）的量化只代表輔助檔本身，不代表主模型品質；' +
       '先選主模型，再自行勾選要一起下載的輔助檔（★ 為建議，不勾就不下載）。</p>' +
       (mains.length
         ? '<h5 class="mm-file-group">主模型（可獨立下載啟動）</h5>' + mains.map(fileOpt).join('')
@@ -1360,7 +1421,7 @@ async function downloadWithConfirm(repoId, fileName, known) {
     (gated ? '<br>gated 模型：需已在 HuggingFace 同意授權且填 HF token，否則會下載失敗。' : '') +
     '<br>存到：' + esc(prefs().modelDir || effectiveDir || '預設模型資料夾') +
     (auxPairs.length ? '<br>自行挑選要下載的輔助檔（★ 為建議，不勾就不下載；' +
-      'mmproj 是視覺模型、MTP 是優先建議的加速、DFlash 是備選加速，MTP 與 DFlash 選一種就好）：<br>' +
+      'mmproj 是視覺模型、MTP 是優先建議的加速、DFlash 是備選加速，MTP 與 DFlash 選一種就好；LoRA 下載後不會自動套用，要自行挑選）：<br>' +
       auxPairs.map((x, i) => '<label><input type="checkbox" data-aux-dl="' + i + '"> ' +
         (x.recommended ? '★ 建議下載・' : '') +
         esc(x.label) + '：' + esc(x.file.name) + '（' + fmtBytes(x.file.size) + '，' +
@@ -1619,7 +1680,8 @@ async function startLlama(model) {
       gpuIndex: prefs().aiGpuIndex || 0,
       gpuLayers: prefs().aiGpuLayers === undefined ? 999 : prefs().aiGpuLayers,
       mmprojPath: auxChoice(model).mmprojPath || '',
-      draftPath: auxChoice(model).draftPath || ''
+      draftPath: auxChoice(model).draftPath || '',
+      loraPath: auxChoice(model).loraPath || ''
     });
     showVcHelp(false);
     hideErrorDetail();
@@ -1694,5 +1756,5 @@ window.addEventListener('model-inference-changed', (e) => {
   if (panel && !panel.hidden) refreshStatus();
 });
 window.ModelManagerUI = { openPanel, refreshAll,
-  _test: { isVisionModel, pairedMmproj, pairedDflash, pairedMtp, hasBuiltinMtp, mmprojState, classifyModelFile, isAuxModelFile, quantInfo, modelFileNote, pickAuxPair, recommendedAux, recommendedAccel, auxPriorityNote, auxRecommendReason, isTinyAux, auxSelectHtml, errText, needsVcHelp, modelVerdict, specsSummary,
+  _test: { isVisionModel, pairedMmproj, pairedDflash, pairedMtp, pairedLora, hasBuiltinMtp, mmprojState, classifyModelFile, isAuxModelFile, quantInfo, modelFileNote, pickAuxPair, recommendedAux, recommendedAccel, auxPriorityNote, auxRecommendReason, isTinyAux, auxSelectHtml, errText, needsVcHelp, modelVerdict, specsSummary,
     VC_REDIST_URL, showVcHelp, showErrorDetail } };
