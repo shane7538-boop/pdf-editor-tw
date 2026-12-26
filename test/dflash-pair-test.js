@@ -13,3 +13,8 @@ const r=MM.pruneInapplicableAux(main);
 ok(r.removed.length===2&&r.kept.length===1,'刪除不適用保留適用 '+JSON.stringify(r));
 ok(MM.siblingDflash(main).includes('Q4_K_M'),'sibling挑適用');
 console.log('dflash-pair',n,'passed');
+const args=MM.buildLlamaArgs(main,8080,null,{device:'cpu'},null);
+ok(!args.includes('--mmproj')&&!args.includes('--model-draft'),'未挑選不自動配對');
+const args2=MM.buildLlamaArgs(main,8080,'/x/mmproj-a.gguf',{device:'cpu'},'/x/dflash-a.gguf');
+ok(args2.includes('--mmproj')&&args2.includes('--model-draft'),'使用者挑選才帶入');
+console.log('total',n);
