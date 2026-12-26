@@ -26,6 +26,9 @@ pub struct LlmConfig {
     pub llama_url: String,
     pub llama_model: String,
     pub stream: bool,
+    /// #138 結構化任務的思考強度（空=不送，維持模型預設）
+    pub reasoning_effort: String,
+    pub max_tokens: u32,
 }
 
 fn get_str(v: &Value, plain: &str, pref: &str, default: &str) -> String {
@@ -59,6 +62,12 @@ pub fn normalize_config(v: &Value) -> LlmConfig {
         llama_url: get_str(v, "llamaUrl", "llmLlamaUrl", "http://localhost:8080/v1").trim_end_matches('/').to_string(),
         llama_model: get_str(v, "llamaModel", "llmLlamaModel", ""),
         stream,
+        reasoning_effort: {
+            let e = get_str(v, "reasoningEffort", "llmReasoningEffort", "").to_lowercase();
+            if ["none", "low", "medium", "high", "xhigh"].contains(&e.as_str()) { e } else { String::new() }
+        },
+        max_tokens: v.get("llmMaxTokens").or_else(|| v.get("maxTokens"))
+            .and_then(|x| x.as_u64()).unwrap_or(0).min(32768) as u32,
     }
 }
 
@@ -154,6 +163,13 @@ pub fn friendly_error(cfg: &LlmConfig, status: Option<u16>, raw: &str) -> String
         || lower.contains("actively refused") || lower.contains("no connection could be made") || lower.contains("os error 10061") || lower.contains("dns")
         || lower.contains("timed out")
         || lower.contains("timeout");
+    // #138 逾時明說，不誤報連不上（與 llm-core.js 同文案）
+    if lower.contains("timed out") || lower.contains("timeout") {
+        return format!(
+            "模型逾時沒有回完（已等超過上限）。可能原因：模型還在載入、思考太久，或模型太大（顯存不足改走 CPU 會非常慢）。請縮小翻譯範圍、換小一點的模型，或確認模型狀態顯示就緒後再試。原始錯誤：{}",
+            raw
+        );
+    }
     if cfg.engine == "ollama" {
         if conn_fail {
             return format!(
@@ -274,6 +290,28 @@ pub fn parse_stream_line(engine: &str, line: &str) -> Option<String> {
     }
 }
 
+/// 請求 body（與 llm-core.js buildChatBody 同規格）。#138：max_tokens
+/// 上限與 llama 思考強度只在呼叫端指定時送，一般對話不變。
+pub fn build_chat_body(cfg: &LlmConfig, messages: &Value) -> Value {
+    let mut body = json!({
+        "model": model_name(cfg),
+        "messages": messages,
+        "stream": cfg.stream,
+    });
+    if cfg.max_tokens > 0 && cfg.engine != "ollama" {
+        body["max_tokens"] = json!(cfg.max_tokens);
+    }
+    if cfg.engine == "llama" && !cfg.reasoning_effort.is_empty() {
+        body["reasoning_effort"] = json!(cfg.reasoning_effort);
+        let mut kwargs = json!({ "reasoning_effort": cfg.reasoning_effort });
+        if cfg.reasoning_effort == "none" || cfg.reasoning_effort == "low" {
+            kwargs["enable_thinking"] = json!(false);
+        }
+        body["chat_template_kwargs"] = kwargs;
+    }
+    body
+}
+
 fn agent(timeout: Duration) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
@@ -314,11 +352,7 @@ pub fn chat_cancellable(
         return Err(err);
     }
     let url = chat_endpoint(cfg);
-    let body = json!({
-        "model": model_name(cfg),
-        "messages": messages,
-        "stream": cfg.stream,
-    });
+    let body = build_chat_body(cfg, messages);
     let mut req = agent(timeout)
         .post(&url)
         .set("Content-Type", "application/json");
@@ -621,6 +655,27 @@ mod tests {
             "llmEngine": "api", "llmApiBaseUrl": base,
             "llmApiKey": "sk-testsecret123456", "llmApiModel": "test-model"
         }))
+    }
+
+    #[test]
+    fn build_chat_body_reasoning_and_timeout() {
+        // #138 llama 低思考強度 + max_tokens；未指定不送；逾時明說
+        let cfg = normalize_config(&json!({
+            "llmEngine": "llama", "llmLlamaModel": "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+            "llmReasoningEffort": "low", "llmMaxTokens": 2048
+        }));
+        let body = build_chat_body(&cfg, &json!([{"role": "user", "content": "hi"}]));
+        assert_eq!(body["reasoning_effort"], "low");
+        assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(body["max_tokens"], 2048);
+        let plain = normalize_config(&json!({
+            "llmEngine": "llama", "llmLlamaModel": "m", "llmReasoningEffort": "bogus"
+        }));
+        let body = build_chat_body(&plain, &json!([]));
+        assert!(body.get("reasoning_effort").is_none());
+        assert!(body.get("max_tokens").is_none());
+        let msg = friendly_error(&cfg, None, "request timed out");
+        assert!(msg.contains("模型逾時沒有回完"), "{}", msg);
     }
 
     #[test]

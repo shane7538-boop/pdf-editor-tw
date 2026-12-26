@@ -34,7 +34,8 @@ async function chat(cfg, messages, opts) {
   let abortedByUser = false;
   const onExternalAbort = () => { abortedByUser = true; controller.abort(); };
   if (external) external.addEventListener('abort', onExternalAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
   const throwIfAborted = () => {
     if (abortedByUser || (external && external.aborted))
       throw LlmCore.chatAbortedError();
@@ -43,7 +44,10 @@ async function chat(cfg, messages, opts) {
     if (abortedByUser || (external && external.aborted) ||
         LlmCore.isChatAbortedError(e) && abortedByUser)
       return LlmCore.chatAbortedError();
-    const err = new Error(LlmCore.friendlyError(cfg, e));
+    const err = new Error(LlmCore.friendlyError(cfg,
+      timedOut ? Object.assign(new Error('request timed out after ' +
+        Math.round(timeoutMs / 1000) + 's'), { code: 'llm-timeout' }) : e));
+    if (timedOut) err.code = 'llm-timeout';
     err.cause = e;
     return err;
   };

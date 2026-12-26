@@ -49,9 +49,19 @@ ipcMain.handle('ocr-recognize', async () => ({ text: '', words: [] }));
 /* 小模型模擬（wang 回報一直未知段落 id 整批失敗）：第一次回垃圾，
    之後 id 自創序號 1..N、夾重複與未知 id，預覽仍須產生。 */
 let llmCallNo = 0;
+let hangResolve = null, cancelCalls = 0;
+const HANG_FLAG = path.join(ROOT, '.tmp', 'hang-llm');
+ipcMain.handle('llm-chat-cancel', async () => {
+  cancelCalls++;
+  if (hangResolve) { const r = hangResolve; hangResolve = null;
+    r({ text: '', backend: 'js', aborted: true }); }
+  return true;
+});
 ipcMain.handle('llm-chat', async (_e, req) => {
   llmCalls.push(req);
   llmCallNo++;
+  if (fs.existsSync(HANG_FLAG))
+    return new Promise(res => { hangResolve = res; });
   if (llmCallNo === 1)
     return { text: '好的，這是翻譯結果，希望對您有幫助！', backend: 'js' };
   const user = req.messages[req.messages.length - 1].content;
@@ -111,6 +121,11 @@ app.whenReady().then(async () => {
        [...document.querySelectorAll('.ai-tr-text')].some(t=>t.value==='安全指南')`));
     check('模型收到台灣用語指示', llmCalls.length > 0 &&
       llmCalls[0].messages[0].content.includes('台灣'));
+    check('#138 翻譯請求低思考強度+串流+輸出上限', llmCalls.length > 0 &&
+      llmCalls[0].config.llmReasoningEffort === 'low' &&
+      llmCalls[0].config.llmStream === true &&
+      llmCalls[0].config.llmMaxTokens > 0,
+      JSON.stringify(llmCalls[0] && llmCalls[0].config));
     // #74：套用前停在第 2 頁+捲動位置，套用後不得亂跳頁
     await ev(`window.AppBridge.actions.next()`);
     await sleep(600);
@@ -195,6 +210,21 @@ app.whenReady().then(async () => {
     check('選取範圍翻譯預覽', await waitFor(
       `document.querySelectorAll('.ai-tr-pick').length>=2`),
       await ev(`document.querySelector('#ai-tr-status').textContent`));
+    // #138 模型無輸出時有心跳、取消真中止（不等整批翻完）
+    fs.mkdirSync(path.dirname(HANG_FLAG), { recursive: true });
+    fs.writeFileSync(HANG_FLAG, '1');
+    await ev(`document.querySelector('#ai-tr-scope').value='doc';
+      document.querySelector('#ai-tr-plan').click()`);
+    check('#138 無輸出時狀態列有心跳（已等秒數）', await waitFor(
+      `document.querySelector('#ai-tr-status').textContent.includes('這批已等')`),
+      await ev(`document.querySelector('#ai-tr-status').textContent`));
+    await ev(`document.querySelector('#ai-tr-cancel').click()`);
+    check('#138 取消真中止後端請求', await waitFor(
+      `document.querySelector('#ai-tr-status').textContent.includes('已取消翻譯')`),
+      await ev(`document.querySelector('#ai-tr-status').textContent`));
+    check('#138 取消有通知後端 llm-chat-cancel', cancelCalls > 0,
+      'cancelCalls=' + cancelCalls);
+    fs.rmSync(HANG_FLAG, { force: true });
     check('console error 0', errs.length === 0, errs.join('; ').slice(0,200));
   } catch (e) { check('例外', false, e.message); }
   const fail = results.filter(r => !r).length;
