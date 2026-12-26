@@ -183,18 +183,107 @@
   }
 
   /* ---------- 第二期：翻譯取代原文 ---------- */
-  /* 是否值得翻譯：含字母、非純數字/符號、非已是中文為主。
+  /* 目標語言正規化：接受語言代碼（ru、zh-TW…）或顯示名稱（俄文、
+     繁體中文（台灣用語）…）；沒給或看不懂時維持舊預設繁體中文。 */
+  var TRANSLATE_TARGET_LABELS = {
+    'zh-tw': '繁體中文', 'zh-cn': '簡體中文', en: '英文', ja: '日文',
+    ko: '韓文', vi: '越南文', th: '泰文', id: '印尼文', fr: '法文',
+    de: '德文', es: '西班牙文', ru: '俄文'
+  };
+  function normalizeTranslateTarget(targetLang) {
+    var s = String(targetLang || '').trim();
+    if (!s) return 'zh-tw';
+    var code = s.toLowerCase();
+    if (TRANSLATE_TARGET_LABELS[code]) return code;
+    for (var k in TRANSLATE_TARGET_LABELS)
+      if (s.indexOf(TRANSLATE_TARGET_LABELS[k]) === 0) return k;
+    if (s.indexOf('中文') >= 0) return 'zh-tw';
+    return 'zh-tw';
+  }
+  /* 各文字系統字數：判斷段落「已經是目標語言」靠主要文字系統，
+     不再寫死目標是中文（wang 回報：選俄文後中文段落全被跳過，
+     還顯示「可能已是中文」）。 */
+  var SCRIPT_RES = {
+    han: /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g,
+    kana: /[\u3040-\u30ff\uff66-\uff9d]/g,
+    hangul: /[\u1100-\u11ff\uac00-\ud7af]/g,
+    cyrillic: /[\u0400-\u04ff]/g,
+    thai: /[\u0e00-\u0e7f]/g,
+    latin: /[A-Za-z\u00c0-\u024f\u1e00-\u1eff]/g,
+    other: /[\u0370-\u03ff\u0590-\u05ff\u0600-\u06ff\u0900-\u097f]/g
+  };
+  var TARGET_SCRIPT = {
+    'zh-tw': 'han', 'zh-cn': 'han', ja: 'kana', ko: 'hangul',
+    ru: 'cyrillic', th: 'thai', en: 'latin', vi: 'latin', id: 'latin',
+    fr: 'latin', de: 'latin', es: 'latin'
+  };
+  /* 拉丁字母語言之間（英→法等）文字系統相同，靠常見虛詞粗分；
+     分不出來時寧可送翻（模型會回近似原文），不誤跳過。 */
+  var LATIN_STOPWORDS = {
+    en: 'the and of to in is for with on are this that from or an be by not do does use using please if you your',
+    fr: 'le les des du et est dans pour avec sur ne pas une aux ce cette par plus qui que au en un la de',
+    de: 'der die das und ist den von mit sich des auf für im dem nicht ein eine als auch werden aus er sie es zu am',
+    es: 'el los las una para con por del es que se su al lo como más pero sus ya este esta en un la de',
+    id: 'yang dan di untuk dengan adalah ini itu dari pada tidak atau akan dalam anda juga dapat telah oleh',
+    vi: 'và của là trong cho với các được người không để một những này khi có đã sẽ bị do'
+  };
+  function detectLatinLang(t) {
+    if (/[ß]/.test(t)) return 'de';
+    if (/[ñ¡¿]/.test(t)) return 'es';
+    if ((t.match(/[ăâđêôơư]/gi) || []).length >= 2) return 'vi';
+    var words = t.toLowerCase()
+      .match(/[a-z\u00c0-\u024f\u1e00-\u1eff]+/g) || [];
+    var scores = {}, best = '', bestScore = 0, second = 0;
+    Object.keys(LATIN_STOPWORDS).forEach(function (code) {
+      var set = LATIN_STOPWORDS[code].split(' ');
+      var n = 0;
+      words.forEach(function (w) { if (set.indexOf(w) >= 0) n++; });
+      scores[code] = n;
+      if (n > bestScore) { second = bestScore; bestScore = n; best = code; }
+      else if (n > second) second = n;
+    });
+    return bestScore >= 2 && bestScore > second ? best : '';
+  }
+  /* 是否值得翻譯：依「目前目標語言」判斷。含字母、非純數字/符號/
+     網址，且主要文字不是目標語言才翻。例：目標俄文時中文、英文
+     段落都要翻，已是俄文才跳過；目標繁中時維持舊行為（中文跳過）。
      數字、日期、編號、網址本身不翻，避免把資料翻壞。 */
-  function isTranslatable(text) {
+  function isTranslatable(text, targetLang) {
     var t = String(text || '').trim();
     if (t.length < 2) return false;
-    var letters = (t.match(/[A-Za-z]/g) || []).length;
-    if (!letters) return false;
-    var cjk = (t.match(/[\u3400-\u9fff]/g) || []).length;
-    if (cjk > letters) return false; // 已是中文為主
-    if (/^https?:\/\/\S+$/.test(t)) return false;
+    if (/^https?:\/\/\S+$/i.test(t)) return false;
     if (/^[\d\s.,:%+\-/()]+$/.test(t)) return false;
+    var counts = {}, total = 0;
+    Object.keys(SCRIPT_RES).forEach(function (k) {
+      counts[k] = (t.match(SCRIPT_RES[k]) || []).length;
+      total += counts[k];
+    });
+    if (!total) return false;
+    var target = normalizeTranslateTarget(targetLang);
+    var kanaShare = counts.kana / total;
+    if (target === 'ja') {
+      /* 日文＝假名＋漢字；純漢字（中文）沒有假名，要翻成日文 */
+      if (kanaShare >= 0.1 && (counts.kana + counts.han) / total > 0.5)
+        return false;
+      return true;
+    }
+    if ((target === 'zh-tw' || target === 'zh-cn') && kanaShare >= 0.1)
+      return true; // 日文段落翻成中文
+    var script = TARGET_SCRIPT[target];
+    if (counts[script] / total > 0.5) {
+      if (script === 'latin')
+        return detectLatinLang(t) !== target; // 已是目標拉丁語言才跳過
+      return false; // 主要文字已是目標語言
+    }
     return true;
+  }
+  /* 沒有可翻段落時的白話訊息：依目標語言講，不再一律說「已是中文」。 */
+  function emptyTranslateMessage(targetLang, noTextPages) {
+    var label = TRANSLATE_TARGET_LABELS[normalizeTranslateTarget(targetLang)];
+    return noTextPages
+      ? '範圍內沒有可翻譯的文字層（掃描件請先 OCR；或範圍內文字可能已是' +
+        label + '）'
+      : '範圍內沒有需要翻譯的段落（可能已是' + label + '）';
   }
   /* 依字數/段數切批送模型，避免整份文件一次塞爆上下文 */
   function chunkSegments(segments, maxChars, maxCount) {
@@ -421,6 +510,8 @@
     describeAction: describeAction, buildMessages: buildMessages,
     repairMessages: repairMessages, schemaText: schemaText,
     isTranslatable: isTranslatable, chunkSegments: chunkSegments,
+    normalizeTranslateTarget: normalizeTranslateTarget,
+    emptyTranslateMessage: emptyTranslateMessage,
     buildTranslateMessages: buildTranslateMessages,
     parseTranslations: parseTranslations, fitFontSize: fitFontSize,
     splitTranslateBlock: splitTranslateBlock,
