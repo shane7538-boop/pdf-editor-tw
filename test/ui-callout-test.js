@@ -69,6 +69,35 @@ app.whenReady().then(async () => {
   await clickTool('callout'); await sleep(200);
   const styleCount = await js(`document.querySelectorAll('#ie-callout-styles .callout-style-btn').length`);
   ok(styleCount === 42, '圖片標註樣式庫 42 種');
+  // 右側選單自適應：標註/文字工具面板都不橫向溢出、樣式格不被遮蔽
+  const panelFit = () => js(`(()=>{const p=document.getElementById('ie-panel');
+    const pr=p.getBoundingClientRect();
+    const btns=[...document.querySelectorAll('#ie-callout-styles .callout-style-btn')];
+    return {sw:p.scrollWidth,cw:p.clientWidth,
+      btnsIn:btns.every(b=>{const r=b.getBoundingClientRect();
+        return r.left>=pr.left-1&&r.right<=pr.right+1})}})()`);
+  let pf = await panelFit();
+  ok(pf.sw <= pf.cw + 1 && pf.btnsIn, '標註面板無橫向捲軸、樣式格完整顯示 ' + JSON.stringify(pf));
+  await clickTool('text'); await sleep(200);
+  pf = await panelFit();
+  ok(pf.sw <= pf.cw + 1, '文字面板無橫向捲軸 ' + JSON.stringify(pf));
+  await clickTool('callout'); await sleep(200);
+  // Ctrl+滾輪放大/縮小圖片，一般滾輪不縮放
+  const zoomLabel = () => js(`document.getElementById('ie-zoom-label').textContent`);
+  const wheelZoom = (ctrl, dy) => js(`(()=>{const s=document.getElementById('ie-stage');
+    const r=document.getElementById('ie-canvas').getBoundingClientRect();
+    s.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,
+      ctrlKey:${ctrl},deltaY:${dy},
+      clientX:r.left+r.width/2,clientY:r.top+r.height/2}))})()`);
+  const z0 = await zoomLabel();
+  await wheelZoom(false, -240); await sleep(150);
+  ok(await zoomLabel() === z0, '一般滾輪不縮放圖片 ' + z0);
+  await wheelZoom(true, -240); await sleep(150);
+  const zIn = await zoomLabel();
+  ok(parseInt(zIn) > parseInt(z0), 'Ctrl+滾輪向上放大 ' + z0 + '->' + zIn);
+  await wheelZoom(true, 240); await sleep(150);
+  const zOut = await zoomLabel();
+  ok(parseInt(zOut) < parseInt(zIn), 'Ctrl+滾輪向下縮小 ' + zIn + '->' + zOut);
   await js(`(()=>{document.querySelector('#ie-callout-styles [data-style="藍色雲"]').click();
     document.getElementById('ie-text').value='檢查這裡';
     document.getElementById('ie-text-size').value=32;})()`);

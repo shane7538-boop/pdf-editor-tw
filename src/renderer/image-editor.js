@@ -51,9 +51,9 @@
         '<span class="ie-spacer"></span>' +
         '<button id="ie-undo" title="復原 (Ctrl+Z)">復原</button>' +
         '<button id="ie-redo" title="重做 (Ctrl+Y)">重做</button>' +
-        '<button id="ie-zoom-out" title="縮小檢視">－</button>' +
+        '<button id="ie-zoom-out" title="縮小檢視（Ctrl+滾輪）">－</button>' +
         '<span id="ie-zoom-label">100%</span>' +
-        '<button id="ie-zoom-in" title="放大檢視">＋</button>' +
+        '<button id="ie-zoom-in" title="放大檢視（Ctrl+滾輪）">＋</button>' +
         '<button id="ie-zoom-fit">適合視窗</button>' +
         '<button id="ie-zoom-actual">實際大小</button>' +
         '<button id="ie-save">另存圖片</button>' +
@@ -971,6 +971,25 @@
     el('ie-zoom-out').addEventListener('click', function () { setViewScale(S.viewScale / 1.25); });
     el('ie-zoom-fit').addEventListener('click', fitView);
     el('ie-zoom-actual').addEventListener('click', function () { setViewScale(1); });
+    // Ctrl+滾輪放大/縮小圖片：以游標位置為錨點，該點不漂移；一般滾輪照常捲動
+    el('ie-stage').addEventListener('wheel', function (e) {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      var stage = el('ie-stage'), c = canvas();
+      var before = c.getBoundingClientRect();
+      if (!before.width || !before.height) return;
+      var delta = e.deltaY;
+      if (e.deltaMode === 1) delta *= 16;
+      else if (e.deltaMode === 2) delta *= stage.clientHeight || 600;
+      var factor = Math.max(0.5, Math.min(2, Math.exp(-delta * 0.0015)));
+      if (factor === 1) return;
+      var fx = (e.clientX - before.left) / before.width;
+      var fy = (e.clientY - before.top) / before.height;
+      setViewScale(S.viewScale * factor);
+      var after = c.getBoundingClientRect();
+      stage.scrollLeft += after.left - (e.clientX - fx * after.width);
+      stage.scrollTop += after.top - (e.clientY - fy * after.height);
+    }, { passive: false });
 
     el('ie-crop-apply').addEventListener('click', applyCrop);
     el('ie-crop-clear').addEventListener('click', function () {
