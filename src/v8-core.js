@@ -86,8 +86,9 @@
       S('organization', '組織/單位', 'text', '')
     ] },
     { id: 'language', name: '語言', settings: [
+      S('uiLanguage', '介面語言', 'select', 'system', [['system', '跟隨系統'], ['zh-Hant', '繁體中文（台灣）'], ['en', 'English'], ['ru', 'Русский']]),
       S('docLanguage', '文件語言標記（另存時寫入 Lang）', 'text', 'zh-Hant')
-    ], note: '介面語言目前只有繁體中文（台灣），無其他語言包，故不提供假選項。' },
+    ], note: '介面語言：分頁與主要按鈕已翻譯，深層對話框逐步補齊，未譯字串保留繁中。' },
     { id: 'appearance', name: '外觀', settings: [
       S('dark', '深色模式', 'checkbox', false),
       S('accentColor', '強調色', 'color', '#1565c0')
@@ -95,7 +96,9 @@
     { id: 'toolbar', name: '工具列/版面', settings: [
       S('layout', '版面配置預設', 'select', 'standard', [['standard', '標準版面'], ['reading', '閱讀模式'], ['editing', '編輯模式'], ['forms', '表單模式'], ['minimal', '精簡模式']]),
       S('ribbonCollapsed', '啟動時收合功能區', 'checkbox', false),
-      S('ribbonIconSize', '功能區圖示大小', 'select', 'medium', [['small', '小'], ['medium', '中'], ['large', '大']]),
+      S('ribbonIconSize', '功能區圖示大小', 'select', 'medium', [['small', '小'], ['medium', '中'], ['large', '大'], ['xlarge', '特大'], ['custom', '自訂（依下方百分比）']]),
+      S('ribbonIconScale', '功能區圖示大小百分比（80–160）', 'number', 100),
+      S('ribbonTextScale', '功能區文字大小百分比（80–140）', 'number', 100),
       S('ribbonLabelMode', '功能區文字顯示', 'select', 'iconText', [['iconText', '圖示+文字'], ['iconOnly', '僅圖示'], ['textOnly', '僅文字']])
     ] },
     { id: 'shortcuts', name: '快捷鍵', settings: [

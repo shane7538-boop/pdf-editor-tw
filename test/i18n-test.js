@@ -1,0 +1,18 @@
+const assert = require('assert');
+const I = require('../src/i18n-core.js');
+let n = 0; const ok = (c, m) => { assert(c, m); n++; };
+ok(I.resolveLocale('system', 'zh-TW') === 'zh-Hant', 'zh system');
+ok(I.resolveLocale('system', 'ru-RU') === 'ru', 'ru system');
+ok(I.resolveLocale('system', 'en-US') === 'en', 'en system');
+ok(I.resolveLocale('system', 'ja-JP') === 'en', 'other->en');
+ok(I.resolveLocale('ru', 'zh-TW') === 'ru', 'pref wins');
+ok(I.resolveLocale(undefined, undefined) === 'en', 'default');
+ok(I.t('en', '檔案') === 'File', 'en file');
+ok(I.t('ru', '檔案') === 'Файл', 'ru file');
+ok(I.t('zh-Hant', '檔案') === '檔案', 'zh identity');
+ok(I.t('en', '未收錄字串') === '未收錄字串', 'fallback zh');
+const tabs = ['檔案','首頁','視圖','註解','保護','表單','組織','轉換','分享','重新檢視','輔助功能','書籤','幫助'];
+tabs.forEach(z => { ok(I.t('en', z) !== z, 'en tab ' + z); ok(I.t('ru', z) !== z, 'ru tab ' + z); });
+ok(Object.keys(I.DICT.en).length >= 40, 'en dict size');
+ok(Object.keys(I.DICT.ru).length >= 40, 'ru dict size');
+console.log(`i18n-test: ${n} passed, 0 failed`);
