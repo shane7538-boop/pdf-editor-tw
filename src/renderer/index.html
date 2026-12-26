@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:">
-<title>PWD-Editor v12.10.12</title>
+<title>PWD-Editor v12.10.13</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
 
 <header id="ribbon">
   <div id="titlebar">
-    <span id="appicon" title="PWD-Editor v12.10.12"><span id="appname" class="sr">PWD-Editor v12.10.12</span><svg class="ic ic-app" aria-hidden="true"><use href="#i-app"/></svg></span>
+    <span id="appicon" title="PWD-Editor v12.10.13"><span id="appname" class="sr">PWD-Editor v12.10.13</span><svg class="ic ic-app" aria-hidden="true"><use href="#i-app"/></svg></span>
     <div id="quick-access" aria-label="快速存取工具列">
       <button class="qa-btn" data-act="open" title="開啟（Ctrl+O）"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-open"/></svg><span class="sr">開啟</span></button>
       <button class="qa-btn" data-act="save" title="原地儲存（Ctrl+S），另存新檔 Ctrl+Shift+S"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-save"/></svg><span class="sr">儲存</span></button>
@@ -28,6 +28,7 @@
       <input id="ql-input" type="text" placeholder="快速啟動 (Ctrl+.)" autocomplete="off" title="快速啟動（Ctrl+.）：輸入命令名稱搜尋並執行">
       <div id="ql-list" hidden></div>
     </div>
+    <select id="ui-lang-quick" data-no-i18n aria-label="介面語言" title="介面語言"><option value="system">🌐 跟隨系統</option><option value="zh-Hant">🇹🇼 繁體中文</option><option value="en">🇺🇸 English</option><option value="ru">🇷🇺 Русский</option></select>
     <button class="qa-btn" data-act="prefs" title="偏好設定（Ctrl+K）"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-prefs"/></svg><span class="sr">偏好設定</span></button>
     <button class="qa-btn" data-act="v3Layout" title="版面配置"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-layout"/></svg><span class="sr">版面配置</span></button>
     <span id="win-controls" aria-hidden="true"></span>
@@ -122,7 +123,7 @@
   <section id="viewer-wrap">
     <div id="welcome">
       <div class="welcome-head"><svg class="ic ic-welcome" aria-hidden="true"><use href="#i-app"/></svg>
-        <div><h1>PWD-Editor v12.10.12</h1>
+        <div><h1>PWD-Editor v12.10.13</h1>
         <p>完全離線、不需登入。把 PDF 拖到這裡，或從下方開啟/建立。</p></div>
       </div>
       <div class="welcome-actions">

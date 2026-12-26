@@ -46,6 +46,8 @@ function applyPrefs(startup) {
   }
   if (window.RibbonDisplay) window.RibbonDisplay.apply(p);
   if (window.I18n) window.I18n.apply(p);
+  const langQuick = $('#ui-lang-quick');
+  if (langQuick) langQuick.value = p.uiLanguage || 'system';
   const stampSel = $('#opt-stamp');
   if (stampSel && p.stampDefault && Array.from(stampSel.options).some(o => o.value === p.stampDefault))
     stampSel.value = p.stampDefault;
@@ -59,6 +61,21 @@ function applyPrefs(startup) {
     window.V6Layer.rescheduleRecovery(); // autosaveRecovery 秒數即時生效
   return p;
 }
+
+/* 右上語言切換鈕（設定旁，國旗）：與偏好 uiLanguage 同步 */
+(function initLangQuick() {
+  const sel = document.querySelector('#ui-lang-quick');
+  if (!sel) return;
+  sel.value = prefs().uiLanguage || 'system';
+  sel.addEventListener('change', async () => {
+    B.store.prefs = Object.assign({}, prefs(), { uiLanguage: sel.value });
+    await savePrefs();
+    applyPrefs();
+    const prefSel = document.querySelector('#pref-uiLanguage');
+    if (prefSel) prefSel.value = sel.value;
+    B.status('偏好設定已即時套用並保存');
+  });
+})();
 
 /* ---------- 偏好設定中心 ---------- */
 /* #64：偏好已逐項接線或移除，無未接線項目（保留機制供未來誠實標示） */
