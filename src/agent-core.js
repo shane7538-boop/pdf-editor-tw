@@ -250,7 +250,12 @@
      數字、日期、編號、網址本身不翻，避免把資料翻壞。 */
   function isTranslatable(text, targetLang) {
     var t = String(text || '').trim();
-    if (t.length < 2) return false;
+    var target0 = normalizeTranslateTarget(targetLang);
+    /* #193 單一中文字（如時刻表車種欄拆出的「快」）也要翻；
+       舊版 length<2 直接跳過，永遠漏譯。 */
+    if (t.length < 2)
+      return /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(t) &&
+        target0 !== 'zh-tw' && target0 !== 'zh-cn' && target0 !== 'ja';
     if (/^https?:\/\/\S+$/i.test(t)) return false;
     if (/^[\d\s.,:%+\-/()]+$/.test(t)) return false;
     var counts = {}, total = 0;
@@ -269,6 +274,12 @@
     }
     if ((target === 'zh-tw' || target === 'zh-cn') && kanaShare >= 0.1)
       return true; // 日文段落翻成中文
+    /* #193 混排殘留：已大部分是目標語言、但仍含漢字（如上一輪
+       半譯的「Сегмент 快3054…」）仍要納入重翻，否則重跑也修不回。 */
+    if (target !== 'zh-tw' && target !== 'zh-cn' && target !== 'ja' &&
+        (counts.han >= 1 || counts.kana >= 1 ||
+         (target !== 'ko' && counts.hangul >= 1)))
+      return true;
     var script = TARGET_SCRIPT[target];
     if (counts[script] / total > 0.5) {
       if (script === 'latin')
@@ -320,8 +331,13 @@
     var ns = norm(src), no = norm(out);
     if (ns.length >= 4 && no === ns)
       return { ok: false, reason: '譯文幾乎照抄原文', text: out };
+    /* #193 零容忍：wang 截圖「Сегмент 快3054…」單一「快」在長俄文
+       列中佔比 <=5%，舊門檻（>=2 字或 >5%）放行計入已取代。
+       目標非中文/非日文時，任一漢字即漏譯；假名（目標非日文）、
+       諺文（目標非韓文）殘留同樣判漏譯，交嚴格重送。 */
     if (target !== 'zh-tw' && target !== 'zh-cn' && target !== 'ja') {
-      if (tc.han >= 2 || (tc.han >= 1 && tc.total > 0 && tc.han / tc.total > 0.05))
+      if (tc.han >= 1 || tc.kana >= 1 ||
+          (target !== 'ko' && tc.hangul >= 1))
         return { ok: false, reason: '譯文仍殘留中文', text: out };
     }
     if (target === 'ja' && oc.han >= 2 && tc.kana === 0 && tc.han >= 2)
@@ -367,7 +383,9 @@
       (isZhTw
         ? '用台灣慣用詞彙與標點，不要用中國大陸用語。'
         : '譯文只用' + lang + '，不要混入其他語言的說明。') +
-      '保留數字、日期、金額、編號、專有名詞、型號與網址原樣；' +
+      '保留數字、日期、金額、編號、型號與網址原樣；' +
+      (isZhTw ? '' : '地名、站名、公司名、車種名（如區間快、自強、莒光）也要音譯或意譯成' +
+        lang + '，譯文絕對不可留下中文漢字（任何一個都不行）；') +
       (isZhTw ? '介面按鈕/選單名稱用「中文（English）」中英對照。' : '') +
       '保留原文的清單符號/編號與換行，不要把多個清單項目併成一段。' +
       '只輸出一個 JSON 物件，格式範例：{"translations":[{"id":"' + firstId +
@@ -377,7 +395,9 @@
       (opts && opts.strict
         ? '上一輪有段落漏譯或殘留原文語言：這次每段都必須完整翻成' + lang +
           '，地名、站名、公司名也要音譯或意譯成' + lang +
-          '，絕對不可照抄原文、不可留下中文漢字（目標為中文時不可留下整段外文）。'
+          '，絕對不可照抄原文、不可留下中文漢字（任何一個都不行）（目標為中文時不可留下整段外文）。' +
+          '車種與站名逐字處理：如「區間快3054（枋寮 → 新左營）」要整段譯成' + lang +
+          '（車種音譯或意譯、站名音譯），「詳細資訊」等短標題也要完整譯出，不可半譯。'
         : '');
     var user = '共 ' + segments.length + ' 段，id 依序為：' +
       segments.map(function (seg) { return seg.id; }).join('、') + '\n\n' +
