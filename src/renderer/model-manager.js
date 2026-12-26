@@ -163,16 +163,16 @@ function modelFileNote(f) {
       (hasBuiltinMtp(name) ? '；內建 MTP 加速，啟動時自動啟用推測解碼' : '');
   }
   const role = cls.auxType === 'mmproj'
-    ? '輔助檔・視覺 mmproj：不能單獨啟動，下載主模型時會自動配對下載'
+    ? '輔助檔・視覺 mmproj：不能單獨啟動，下載主模型時系統會標註建議下載、由你自行勾選'
     : cls.auxType === 'dflash'
-      ? '輔助檔・DFlash 草稿模型：推測解碼加速用，不能單獨聊天/啟動，必須搭配對應主模型；下載主模型時會自動配對下載，啟動時自動加速（會多佔記憶體）'
+      ? '輔助檔・DFlash 草稿模型：推測解碼加速用，不能單獨聊天/啟動，必須搭配對應主模型；下載主模型時系統會標註建議下載、由你自行勾選，選用後加速（會多佔記憶體）'
       : cls.auxType === 'mtp'
-        ? '輔助檔・MTP 草稿模型：推測解碼加速用，不能單獨聊天/啟動，必須搭配對應主模型；下載主模型時會自動配對下載，啟動時自動加速（會多佔記憶體）'
+        ? '輔助檔・MTP 草稿模型：推測解碼加速用，不能單獨聊天/啟動，必須搭配對應主模型；下載主模型時系統會標註建議下載、由你自行勾選，選用後加速（會多佔記憶體）'
         : '輔助檔・' + cls.label + '：不能單獨啟動，需搭配主模型';
   return role + quantText +
     '。注意：這裡的量化只代表輔助檔本身精度，不代表主模型品質較好';
 }
-/* 自動配對輔助檔：優先與主模型同量化，其次 Q4_K_M（dflash）/
+/* 建議輔助檔判定（只標註建議，不自動配對）：優先與主模型同量化，其次 Q4_K_M（dflash）/
    F16・BF16（mmproj），同條件優先頂層檔案（dflash/ 子資料夾重複檔不選）。 */
 function pickAuxPair(files, mainName, auxType) {
   if (classifyModelFile(mainName).kind !== 'main') return null;
@@ -192,6 +192,26 @@ function pickAuxPair(files, mainName, auxType) {
   };
   return cands.slice().sort((a, b) =>
     score(b) - score(a) || (a.size || 0) - (b.size || 0))[0];
+}
+/* 建議下載/選用標註：用 pickAuxPair 判定每類最適合主模型的一個，
+   太小（<50MB，疑似不適用）不標建議。只標註、不預勾、不自動配對，
+   視覺/加速仍由使用者自行挑選。 */
+const AUX_MIN_BYTES = 50 * 1024 * 1024;
+function isTinyAux(f) { return !!(f && f.size && f.size < AUX_MIN_BYTES); }
+function recommendedAux(files, mainName, auxType) {
+  const usable = (files || []).filter(f => !isTinyAux(f));
+  return pickAuxPair(usable, mainName, auxType);
+}
+function auxRecommendReason(f, mainName, auxType) {
+  if (!f) return '';
+  const mainQuant = quantInfo(mainName).tag;
+  if (mainQuant && quantInfo(f.name).tag === mainQuant)
+    return '與主模型同量化（' + mainQuant + '）';
+  if (auxType === 'mmproj' && /F16|BF16/i.test(f.name))
+    return '視覺投影建議 F16/BF16 精度';
+  if ((auxType === 'dflash' || auxType === 'mtp') && /Q4_K_M/i.test(f.name))
+    return '加速草稿建議 Q4_K_M，速度與品質平衡';
+  return '此類別最適合搭配這個主模型';
 }
 function pairedAux(m, list, auxType) {
   const dirOf = p => String(p || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
@@ -879,13 +899,13 @@ function dirOfPath(p) {
 async function supplementMmproj(model) {
   const repoId = model.repoId || decodeRepoFolder(model.repoFolder);
   if (!repoId) {
-    msg('無法從資料夾名還原 repo，無法自動補下載 mmproj；請用搜尋重新下載主模型（會自動配對）。');
+    msg('無法從資料夾名還原 repo，無法補下載 mmproj；請用搜尋重新下載主模型（系統會標註建議下載的視覺模型）。');
     return false;
   }
   let mmproj = null;
   try {
     const detail = await window.api.hfFiles({ repoId, token: prefs().hfToken || '' });
-    mmproj = pickAuxPair(detail.files, model.name, 'mmproj');
+    mmproj = recommendedAux(detail.files, model.name, 'mmproj');
   } catch (e) {
     msg('查詢 mmproj 失敗：' + errText(e));
     return false;
@@ -898,10 +918,10 @@ async function supplementMmproj(model) {
   }
   const ok = await B.showModal('補下載視覺 mmproj',
     '<p>主模型 <b>' + esc(model.name) + '</b> 是多模態模型，但資料夾缺少視覺 mmproj。</p>' +
-    '<p>將從 ' + esc(repoId) + ' 下載 <b>' + esc(mmproj.name) + '</b>（' +
+    '<p>★ 建議下載：將從 ' + esc(repoId) + ' 下載 <b>' + esc(mmproj.name) + '</b>（' +
     fmtBytes(mmproj.size) + '）到主模型同一資料夾（' +
     esc(dirOfPath(model.path) || model.repoFolder || '') +
-    '），啟動時自動帶 --mmproj。</p>', '補下載');
+    '，' + esc(auxRecommendReason(mmproj, model.name, 'mmproj')) + '），下載後請在已下載清單自行挑選使用。</p>', '補下載');
   if (!ok) return false;
   try {
     await runDownload(repoId, mmproj.name, dirOfPath(model.path));
@@ -922,16 +942,16 @@ async function supplementMmproj(model) {
 async function supplementAuxAll(model) {
   const repoId = model.repoId || decodeRepoFolder(model.repoFolder);
   if (!repoId) {
-    msg('無法從資料夾名還原 repo，無法自動補下載輔助檔；請用搜尋重新下載主模型（會自動配對）。');
+    msg('無法從資料夾名還原 repo，無法補下載輔助檔；請用搜尋重新下載主模型（系統會標註建議下載的視覺/加速模型）。');
     return false;
   }
   let pairs = [];
   try {
     const detail = await window.api.hfFiles({ repoId, token: prefs().hfToken || '' });
     pairs = [
-      { type: 'mmproj', label: '輔助檔・視覺 mmproj', file: pickAuxPair(detail.files, model.name, 'mmproj'), have: pairedMmproj(model) },
-      { type: 'dflash', label: '輔助檔・DFlash 加速草稿模型', file: pickAuxPair(detail.files, model.name, 'dflash'), have: pairedDflash(model) },
-      { type: 'mtp', label: '輔助檔・MTP 加速草稿模型', file: pickAuxPair(detail.files, model.name, 'mtp'), have: pairedMtp(model) }
+      { type: 'mmproj', label: '輔助檔・視覺 mmproj', file: recommendedAux(detail.files, model.name, 'mmproj'), have: pairedMmproj(model) },
+      { type: 'dflash', label: '輔助檔・DFlash 加速草稿模型', file: recommendedAux(detail.files, model.name, 'dflash'), have: pairedDflash(model) },
+      { type: 'mtp', label: '輔助檔・MTP 加速草稿模型', file: recommendedAux(detail.files, model.name, 'mtp'), have: pairedMtp(model) }
     ].filter(x => x.file && !x.have);
   } catch (e) {
     msg('查詢輔助檔失敗：' + errText(e));
@@ -943,9 +963,9 @@ async function supplementAuxAll(model) {
   }
   const ok = await B.showModal('補下載輔助檔',
     '<p>主模型 <b>' + esc(model.name) + '</b> 將配對下載：</p><p>' +
-    pairs.map(x => esc(x.label) + '：<b>' + esc(x.file.name) + '</b>（' +
-      fmtBytes(x.file.size) + '）').join('<br>') +
-    '</p><p class="hint">輔助檔不能單獨啟動，會存到主模型同一資料夾，啟動時自動帶入' +
+    pairs.map(x => '★ 建議下載・' + esc(x.label) + '：<b>' + esc(x.file.name) + '</b>（' +
+      fmtBytes(x.file.size) + '，' + esc(auxRecommendReason(x.file, model.name, x.type)) + '）').join('<br>') +
+    '</p><p class="hint">輔助檔不能單獨啟動，會存到主模型同一資料夾，下載後請在已下載清單自行挑選使用' +
     '（mmproj 提供視覺、dflash/mtp 提供推測解碼加速，會多佔記憶體）。</p>', '補下載');
   if (!ok) return false;
   let done = 0;
@@ -958,7 +978,7 @@ async function supplementAuxAll(model) {
     }
   }
   await refreshLocal();
-  if (done) msg('輔助檔補下載完成（' + done + ' 個），啟動主模型時會自動配對帶入。');
+  if (done) msg('輔助檔補下載完成（' + done + ' 個），請在已下載清單自行挑選使用（★ 為建議）。');
   return done > 0;
 }
 
@@ -977,15 +997,22 @@ function auxOptions(m, types) {
 }
 function auxSelectHtml(m, i) {
   const ch = auxChoice(m);
-  const opt = (list, cur) => '<option value="">不使用</option>' + list.map(x =>
+  const visionOpts = auxOptions(m, ['mmproj']);
+  const accelOpts = auxOptions(m, ['dflash','mtp']);
+  const recVision = recommendedAux(visionOpts, m.name, 'mmproj');
+  const recAccel = [recommendedAux(accelOpts, m.name, 'dflash'),
+    recommendedAux(accelOpts, m.name, 'mtp')].filter(Boolean)
+    .sort((a, b) => (isTinyAux(a) - isTinyAux(b)))[0] || null;
+  const opt = (list, cur, rec) => '<option value="">不使用</option>' + list.map(x =>
     '<option value="' + esc(x.path) + '"' + (cur === x.path ? ' selected' : '') + '>' +
-    esc(x.name) + '（' + fmtBytes(x.size) + (x.size && x.size < 50*1024*1024 ? '，太小疑似不適用' : '') + '）</option>').join('');
+    (rec && x.path === rec.path ? '★ 建議・' : '') +
+    esc(x.name) + '（' + fmtBytes(x.size) + (isTinyAux(x) ? '，太小疑似不適用' : '') + '）</option>').join('');
   return '<br><label class="hint">視覺模型 <select data-aux-vision="' + i + '">' +
-    opt(auxOptions(m, ['mmproj']), ch.mmprojPath) + '</select></label>' +
+    opt(visionOpts, ch.mmprojPath, recVision) + '</select></label>' +
     ' <label class="hint">加速模型 <select data-aux-accel="' + i + '">' +
     (hasBuiltinMtp(m.name) ? '<option value="__builtin__"' + (ch.draftPath === '__builtin__' ? ' selected' : '') + '>內建 MTP</option>' : '') +
-    opt(auxOptions(m, ['dflash','mtp']), ch.draftPath) + '</select></label>' +
-    ' <span class="hint">自行挑選，不自動配對</span>';
+    opt(accelOpts, ch.draftPath, recAccel) + '</select></label>' +
+    ' <span class="hint">★ 為系統建議，自行挑選，不自動配對</span>';
 }
 function renderLocal() {
   const box = $('#mm-local', panel);
@@ -1205,6 +1232,10 @@ async function downloadWithConfirm(repoId, fileName, known) {
     auxPairs = detail.files.filter(f => classifyModelFile(f.name).kind === 'aux')
       .map(f => ({ type: classifyModelFile(f.name).auxType,
         label: classifyModelFile(f.name).label, file: f }));
+    for (const t of ['mmproj', 'dflash', 'mtp']) {
+      const rec = recommendedAux(detail.files, fileName, t);
+      if (rec) auxPairs.forEach(x => { if (x.file.name === rec.name) x.recommended = true; });
+    }
   } catch (e) { /* 用約略值，確認框註明 */ }
   const ok = await B.showModal('下載模型確認',
     '<p><b>' + esc(repoId) + '</b><br>' + esc(fileName) + '</p>' +
@@ -1212,9 +1243,12 @@ async function downloadWithConfirm(repoId, fileName, known) {
     '<br>授權：' + esc(license || '未標示（請到模型頁確認）') +
     (gated ? '<br>gated 模型：需已在 HuggingFace 同意授權且填 HF token，否則會下載失敗。' : '') +
     '<br>存到：' + esc(prefs().modelDir || effectiveDir || '預設模型資料夾') +
-    (auxPairs.length ? '<br>自行挑選要下載的視覺/加速輔助檔（不勾就不下載）：<br>' +
+    (auxPairs.length ? '<br>自行挑選要下載的視覺/加速輔助檔（★ 為系統建議下載，不勾就不下載）：<br>' +
       auxPairs.map((x, i) => '<label><input type="checkbox" data-aux-dl="' + i + '"> ' +
-        esc(x.label) + '：' + esc(x.file.name) + '（' + fmtBytes(x.file.size) + '）</label><br>').join('') : '') + '</p>' +
+        (x.recommended ? '★ 建議下載・' : '') +
+        esc(x.label) + '：' + esc(x.file.name) + '（' + fmtBytes(x.file.size) +
+        (x.recommended ? '，' + esc(auxRecommendReason(x.file, fileName, x.type)) : '') +
+        (isTinyAux(x.file) ? '，太小疑似不適用' : '') + '）</label><br>').join('') : '') + '</p>' +
     '<p class="hint">下載可取消，取消後保留 .part 檔，下次下載自動續傳。</p>',
     '開始下載', () => {
       document.querySelectorAll('[data-aux-dl]').forEach(cb => cb.addEventListener('change', () => {
@@ -1539,5 +1573,5 @@ window.addEventListener('model-inference-changed', (e) => {
   if (panel && !panel.hidden) refreshStatus();
 });
 window.ModelManagerUI = { openPanel, refreshAll,
-  _test: { isVisionModel, pairedMmproj, pairedDflash, pairedMtp, hasBuiltinMtp, mmprojState, classifyModelFile, isAuxModelFile, quantInfo, modelFileNote, pickAuxPair, errText, needsVcHelp, modelVerdict, specsSummary,
+  _test: { isVisionModel, pairedMmproj, pairedDflash, pairedMtp, hasBuiltinMtp, mmprojState, classifyModelFile, isAuxModelFile, quantInfo, modelFileNote, pickAuxPair, recommendedAux, auxRecommendReason, isTinyAux, auxSelectHtml, errText, needsVcHelp, modelVerdict, specsSummary,
     VC_REDIST_URL, showVcHelp, showErrorDetail } };

@@ -712,7 +712,7 @@ function buildLlamaArgs(modelPath, port, mmprojPath, deviceOpts, draftPath) {
   /* 視覺/加速模型由使用者自行挑選，不自動配對：未選（null/false）就不帶入 */
   const mm = (typeof mmprojPath === 'string' && mmprojPath) ? mmprojPath : '';
   if (mm && !isAuxModel(modelPath)) args.push('--mmproj', String(mm));
-  /* DFlash 輔助檔自動配對加速：同資料夾有 dflash 就帶入推測解碼。
+  /* 加速模型由使用者自行挑選：有選 draftPath 才帶入推測解碼。
      draftPath=false 明確停用（啟動失敗退回時用）。 */
   const draft = (typeof draftPath === 'string' && draftPath && draftPath !== '__builtin__') ? draftPath : '';
   if (!isAuxModel(modelPath) && draft) {

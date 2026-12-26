@@ -694,7 +694,7 @@ async function visionCapability(cfg) {
   const name = cfg.llamaModel || '';
   if (!Llm.isVisionModelName(name))
     return { ok: false, note: '目前 llama.cpp 模型「' + (name || '未選') +
-      '」不是多模態，已退回文字/OCR；到模型管理下載視覺模型（會自動配對 mmproj）即可看圖。' };
+      '」不是多模態，已退回文字/OCR；到模型管理下載視覺模型（系統會標註建議下載的 mmproj，下載後自行挑選）即可看圖。' };
   try {
     const list = await window.api.modelList({ dir: (B.store.prefs || {}).modelDir || '' });
     const models = list.models || list || [];

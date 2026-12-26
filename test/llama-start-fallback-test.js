@@ -113,7 +113,7 @@ const baseOpts = {
       { stderr: 'error loading mmproj model: incompatible', exit: 1 },
       { healthy: true }
     ]);
-    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu' }));
+    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu', mmprojPath: path.join(modelDir, 'mmproj-f16.gguf') }));
     ok(calls[0].args.includes('--mmproj') && !calls[1].args.includes('--mmproj'),
       'mmproj 失敗後拿掉 --mmproj 重試');
     ok(/純文字模式/.test(r.deviceNote), '結果標示純文字退回：' + r.deviceNote);
@@ -128,7 +128,7 @@ const baseOpts = {
       { stderr: 'error loading dflash draft model: incompatible', exit: 1 },
       { healthy: true }
     ]);
-    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu' }));
+    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu', draftPath: path.join(modelDir, 'dflash-model-Q4_K_M.gguf') }));
     ok(calls[0].args.includes('--model-draft') &&
        calls[0].args.includes('draft-dflash') &&
        !calls[1].args.includes('--model-draft'),
