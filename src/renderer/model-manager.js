@@ -961,6 +961,32 @@ async function supplementAuxAll(model) {
   if (done) msg('輔助檔補下載完成（' + done + ' 個），啟動主模型時會自動配對帶入。');
   return done > 0;
 }
+
+/* 視覺/加速模型由使用者自行挑選，不自動配對；選擇存 localStorage */
+function auxChoice(m) {
+  try { return JSON.parse(localStorage.getItem('auxChoice:' + m.path) || '{}'); } catch (e) { return {}; }
+}
+function setAuxChoice(m, patch) {
+  try { localStorage.setItem('auxChoice:' + m.path, JSON.stringify(Object.assign(auxChoice(m), patch))); } catch (e) {}
+}
+function auxOptions(m, types) {
+  const dirOf = p => String(p || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+  return localModels.filter(x => { const c = classifyModelFile(x.name);
+    return c.kind === 'aux' && types.includes(c.auxType) && !x.partial &&
+      ((m.repoFolder && x.repoFolder === m.repoFolder) || (m.path && x.path && dirOf(x.path) === dirOf(m.path))); });
+}
+function auxSelectHtml(m, i) {
+  const ch = auxChoice(m);
+  const opt = (list, cur) => '<option value="">不使用</option>' + list.map(x =>
+    '<option value="' + esc(x.path) + '"' + (cur === x.path ? ' selected' : '') + '>' +
+    esc(x.name) + '（' + fmtBytes(x.size) + (x.size && x.size < 50*1024*1024 ? '，太小疑似不適用' : '') + '）</option>').join('');
+  return '<br><label class="hint">視覺模型 <select data-aux-vision="' + i + '">' +
+    opt(auxOptions(m, ['mmproj']), ch.mmprojPath) + '</select></label>' +
+    ' <label class="hint">加速模型 <select data-aux-accel="' + i + '">' +
+    (hasBuiltinMtp(m.name) ? '<option value="__builtin__"' + (ch.draftPath === '__builtin__' ? ' selected' : '') + '>內建 MTP</option>' : '') +
+    opt(auxOptions(m, ['dflash','mtp']), ch.draftPath) + '</select></label>' +
+    ' <span class="hint">自行挑選，不自動配對</span>';
+}
 function renderLocal() {
   const box = $('#mm-local', panel);
   if (!localModels.length) {
@@ -985,16 +1011,17 @@ function renderLocal() {
     badgeOf(m) + ' <b>' + esc(m.name) + '</b>' +
     ((m.repoId || m.repoFolder) ? ' <span class="hint">' + esc(m.repoId || decodeRepoFolder(m.repoFolder)) + '</span>' : '') +
     (pairedMmproj(m)
-      ? ' <span class="hint">＋輔助檔・視覺 mmproj 已配對（' + esc(pairedMmproj(m).name) + '，啟動自動帶入）</span>'
+      ? ' <span class="hint">＋輔助檔・視覺 mmproj 可用（' + esc(pairedMmproj(m).name) + '，自行挑選使用）</span>'
       : (mmprojState(m).missing
           ? ' <span class="hint" style="color:#c62828">⚠ 多模態模型缺視覺 mmproj，視覺不可用</span>' : '')) +
     (pairedDflash(m)
-      ? ' <span class="hint">＋輔助檔・DFlash 加速已配對（' + esc(pairedDflash(m).name) + '，啟動自動加速）</span>'
+      ? ' <span class="hint">＋輔助檔・DFlash 加速可用（' + esc(pairedDflash(m).name) + '，自行挑選使用）</span>'
       : '') +
     (pairedMtp(m)
-      ? ' <span class="hint">＋輔助檔・MTP 加速已配對（' + esc(pairedMtp(m).name) + '，啟動自動加速）</span>'
+      ? ' <span class="hint">＋輔助檔・MTP 加速可用（' + esc(pairedMtp(m).name) + '，自行挑選使用）</span>'
       : (hasBuiltinMtp(m.name)
           ? ' <span class="hint">＋內建 MTP 加速（啟動自動啟用）</span>' : '')) +
+    (m.partial ? '' : auxSelectHtml(m, i)) +
     '<br><span class="hint">' +
     (m.partial
       ? (downloadingFile === m.name
@@ -1028,6 +1055,14 @@ function renderLocal() {
       } catch (e) { msg('刪除失敗：' + errText(e)); }
     });
   });
+  box.querySelectorAll('[data-aux-vision]').forEach(sel => sel.addEventListener('change', () => {
+    setAuxChoice(localModels[Number(sel.dataset.auxVision)], { mmprojPath: sel.value });
+    msg(sel.value ? '視覺模型已選：' + sel.options[sel.selectedIndex].text : '視覺模型：不使用');
+  }));
+  box.querySelectorAll('[data-aux-accel]').forEach(sel => sel.addEventListener('change', () => {
+    setAuxChoice(localModels[Number(sel.dataset.auxAccel)], { draftPath: sel.value });
+    msg(sel.value ? '加速模型已選：' + sel.options[sel.selectedIndex].text : '加速模型：不使用');
+  }));
   box.querySelectorAll('[data-start]').forEach(btn => {
     btn.addEventListener('click', () => startLlama(localModels[Number(btn.dataset.start)]));
   });
@@ -1155,10 +1190,7 @@ async function downloadWithConfirm(repoId, fileName, known) {
   if (busy) { msg('已有下載/啟動進行中，請等它完成或先取消。'); return; }
   /* 下載前即時抓實際大小與授權顯示（抓不到用已知約略值並註明） */
   const fileCls = classifyModelFile(fileName);
-  if (fileCls.kind === 'aux') {
-    msg(fileCls.label + ' 是輔助檔，不能獨立下載/啟動；請下載主模型，程式會自動配對下載 mmproj/dflash/mtp 輔助檔。');
-    return;
-  }
+  /* 輔助檔可自行挑選下載，下載後在已下載清單自行選用 */
   let auxPairs = [];
   let size = known && known.sizeBytesApprox;
   let license = known && known.license;
@@ -1170,14 +1202,9 @@ async function downloadWithConfirm(repoId, fileName, known) {
     if (f && f.size) { size = f.size; exact = true; }
     license = detail.license || license;
     gated = detail.gated;
-    auxPairs = [
-      { type: 'mmproj', label: '輔助檔・視覺 mmproj（啟動自動帶入，提供視覺）',
-        file: pickAuxPair(detail.files, fileName, 'mmproj') },
-      { type: 'dflash', label: '輔助檔・DFlash 加速草稿模型（啟動自動加速，多佔記憶體）',
-        file: pickAuxPair(detail.files, fileName, 'dflash') },
-      { type: 'mtp', label: '輔助檔・MTP 加速草稿模型（啟動自動加速，多佔記憶體）',
-        file: pickAuxPair(detail.files, fileName, 'mtp') }
-    ].filter(x => x.file);
+    auxPairs = detail.files.filter(f => classifyModelFile(f.name).kind === 'aux')
+      .map(f => ({ type: classifyModelFile(f.name).auxType,
+        label: classifyModelFile(f.name).label, file: f }));
   } catch (e) { /* 用約略值，確認框註明 */ }
   const ok = await B.showModal('下載模型確認',
     '<p><b>' + esc(repoId) + '</b><br>' + esc(fileName) + '</p>' +
@@ -1185,20 +1212,23 @@ async function downloadWithConfirm(repoId, fileName, known) {
     '<br>授權：' + esc(license || '未標示（請到模型頁確認）') +
     (gated ? '<br>gated 模型：需已在 HuggingFace 同意授權且填 HF token，否則會下載失敗。' : '') +
     '<br>存到：' + esc(prefs().modelDir || effectiveDir || '預設模型資料夾') +
-    (auxPairs.length ? '<br>將自動配對下載輔助檔（不能單獨啟動）：<br>' +
-      auxPairs.map(x => '・' + esc(x.label) + '：' + esc(x.file.name) +
-        '（' + fmtBytes(x.file.size) + '）').join('<br>') +
-      '<br>合計約 ' + fmtBytes((size || 0) +
-        auxPairs.reduce((a, x) => a + (x.file.size || 0), 0)) + '。' : '') + '</p>' +
+    (auxPairs.length ? '<br>自行挑選要下載的視覺/加速輔助檔（不勾就不下載）：<br>' +
+      auxPairs.map((x, i) => '<label><input type="checkbox" data-aux-dl="' + i + '"> ' +
+        esc(x.label) + '：' + esc(x.file.name) + '（' + fmtBytes(x.file.size) + '）</label><br>').join('') : '') + '</p>' +
     '<p class="hint">下載可取消，取消後保留 .part 檔，下次下載自動續傳。</p>',
-    '開始下載');
+    '開始下載', () => {
+      document.querySelectorAll('[data-aux-dl]').forEach(cb => cb.addEventListener('change', () => {
+        auxPairs[Number(cb.dataset.auxDl)].chosen = cb.checked;
+      }));
+    });
   if (!ok) return;
+  auxPairs = auxPairs.filter(x => x.chosen);
   const mainDl = await runDownload(repoId, fileName);
   for (const x of auxPairs) {
-    msg('主模型完成，配對下載' + x.label + '：' + x.file.name + ' …');
+    msg('主模型完成，下載已勾選輔助檔' + x.label + '：' + x.file.name + ' …');
     try {
       await runDownload(repoId, x.file.name, dirOfPath(mainDl && mainDl.path));
-      msg(x.label + ' 配對完成：啟動主模型時會自動帶入。');
+      msg(x.label + ' 下載完成：請在已下載清單自行挑選使用。');
     } catch (e) {
       msg(x.label + ' 配對下載失敗：' + errText(e) +
         '。主模型仍可啟動，可稍後按「補下載輔助檔」重試。');
@@ -1392,20 +1422,6 @@ async function installRuntime(confirmFirst, variant) {
 
 async function startLlama(model) {
   if (busy) { msg('已有下載/啟動進行中，請等它完成。'); return; }
-  /* 啟動前驗證 mmproj 配對：缺失時明確提示，不假裝視覺可用 */
-  const mmState = mmprojState(model);
-  if (mmState.missing) {
-    const ok = await B.showModal('缺視覺 mmproj',
-      '<p><b>' + esc(model.name) + '</b> 是多模態模型，但資料夾只有主模型、缺少視覺 mmproj。</p>' +
-      '<p>按「補下載後啟動」先一鍵補下載對應 mmproj；按取消則以<b>純文字模式</b>啟動（視覺功能不可用）。</p>',
-      '補下載後啟動');
-    if (ok) {
-      const done = await supplementMmproj(model);
-      if (!done) { msg('mmproj 未補齊，未啟動（避免假裝視覺可用）。'); return; }
-    } else {
-      msg('以純文字模式啟動 ' + model.name + '（缺 mmproj，視覺功能不可用）。');
-    }
-  }
   /* 缺 llama-server 時先一鍵取得，不要讓使用者按了啟動才吃錯誤訊息 */
   try {
     const s = await window.api.modelStatus({
@@ -1446,7 +1462,9 @@ async function startLlama(model) {
       port: prefs().llamaPort || 8080,
       deviceMode: prefs().aiDeviceMode || 'auto',
       gpuIndex: prefs().aiGpuIndex || 0,
-      gpuLayers: prefs().aiGpuLayers === undefined ? 999 : prefs().aiGpuLayers
+      gpuLayers: prefs().aiGpuLayers === undefined ? 999 : prefs().aiGpuLayers,
+      mmprojPath: auxChoice(model).mmprojPath || '',
+      draftPath: auxChoice(model).draftPath || ''
     });
     showVcHelp(false);
     hideErrorDetail();
