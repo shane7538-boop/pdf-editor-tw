@@ -1,4 +1,4 @@
-# Windows CI — pdf-editor-tw（PR #105 與 main 分拆 jobs 合併版）
+# Windows CI — PWD-Editor（PR #105 與 main 分拆 jobs 合併版）
 name: Windows CI
 on:
   push:
@@ -81,22 +81,22 @@ jobs:
         shell: pwsh
         run: |
           $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $stage = "dist-ci/PDF-Editor-TW-Tauri"
+          $stage = "dist-ci/PWD-Editor-Tauri"
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item src-tauri/target/release/PDF-Editor-TW.exe $stage/
+          Copy-Item src-tauri/target/release/PWD-Editor.exe $stage/
           if (Test-Path src-tauri/target/release/WebView2Loader.dll) { Copy-Item src-tauri/target/release/WebView2Loader.dll $stage/ }
           Copy-Item -Recurse vendor/llama.cpp "$stage/llama.cpp"
           New-Item -ItemType Directory -Force "$stage/assets" | Out-Null
           Copy-Item assets/NotoSansTC-Regular.otf "$stage/assets/"
           Copy-Item assets/sRGB.icc "$stage/assets/"
-          $zip = "dist-ci/PDF-Editor-TW-Windows-v$ver-Tauri.zip"
+          $zip = "dist-ci/PWD-Editor-Windows-v$ver-Tauri.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $(Split-Path $zip -Leaf)" | Out-File "$zip.sha256" -Encoding ascii
           Get-Content "$zip.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: PDF-Editor-TW-Windows-Tauri-${{ github.sha }}
+          name: PWD-Editor-Windows-Tauri-${{ github.sha }}
           path: |
             dist-ci/*.zip
             dist-ci/*.zip.sha256
@@ -114,7 +114,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: PDF-Editor-TW-Windows-Tauri-${{ github.sha }}
+          name: PWD-Editor-Windows-Tauri-${{ github.sha }}
           path: dist-ci
       - name: Create or update GitHub Release
         env:
@@ -124,7 +124,7 @@ jobs:
           set -euo pipefail
           ver="$(node -p "require('./package.json').version")"
           tag="v$ver"
-          zip="dist-ci/PDF-Editor-TW-Windows-v$ver-Tauri.zip"
+          zip="dist-ci/PWD-Editor-Windows-v$ver-Tauri.zip"
           test -f "$zip"
           test -f "$zip.sha256"
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -137,8 +137,8 @@ jobs:
           else
             notes="RELEASE-$tag.md"
             if [ -f "$notes" ]; then
-              gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" --title "pdf-editor-tw $tag" --notes-file "$notes" --latest
+              gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" --title "PWD-Editor $tag" --notes-file "$notes" --latest
             else
-              gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" --title "pdf-editor-tw $tag" --generate-notes --latest
+              gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" --title "PWD-Editor $tag" --generate-notes --latest
             fi
           fi
