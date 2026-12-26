@@ -2011,9 +2011,41 @@ pub fn start_inference(
     }
 }
 
-/// 自動修復退回：mmproj 載入失敗 -> 純文字模式重試；
-/// 自動裝置模式下 GPU/Vulkan 啟動失敗 -> CPU 重試。
-/// 使用者明確選 GPU 時不擅自退回，誠實報錯。
+/// llama 啟動失敗（結構化）：退回判斷只看「這次啟動參數有沒有帶
+/// --model-draft/draft-mtp/--mmproj」＋「程序結束或啟動逾時」，
+/// 不看 llama-server 輸出文字——無輸出崩潰（stderr 為空）或無輸出
+/// 逾時時，錯誤訊息不含任何英文關鍵字，靠關鍵字判斷會漏退回（#138）。
+struct LlamaStartError {
+    message: String,
+    used_draft: bool,
+    used_mmproj: bool,
+    exited_or_timed_out: bool,
+}
+impl From<&str> for LlamaStartError {
+    fn from(message: &str) -> Self { LlamaStartError::from(message.to_string()) }
+}
+impl From<String> for LlamaStartError {
+    fn from(message: String) -> Self {
+        LlamaStartError { message, used_draft: false, used_mmproj: false,
+            exited_or_timed_out: false }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum AuxFallback { Draft, Mmproj }
+/// 帶了加速/視覺檔且程序結束或逾時 -> 退回不用該輔助檔重試一次
+/// （先加速、後視覺；已退回過的不重複，避免無限重試）。
+/// spawn 失敗/缺檔/參數錯誤等非結束/逾時失敗不退回（拿掉輔助檔也沒用）。
+fn aux_fallback_for(e: &LlamaStartError, no_dflash: bool, no_mmproj: bool)
+    -> Option<AuxFallback> {
+    if !e.exited_or_timed_out { return None; }
+    if e.used_draft && !no_dflash { return Some(AuxFallback::Draft); }
+    if e.used_mmproj && !no_mmproj { return Some(AuxFallback::Mmproj); }
+    None
+}
+
+/// 自動修復退回：加速/視覺檔帶入後啟動失敗（結束或逾時，含無輸出）
+/// -> 不用加速/純文字重試；自動裝置模式下 GPU/Vulkan 啟動失敗
+/// -> CPU 重試。使用者明確選 GPU 時不擅自退回，誠實報錯。
 fn start_llama(opts: &Value) -> Result<Value, String> {
     let mut cur = opts.clone();
     let mut notes: Vec<String> = Vec::new();
@@ -2039,38 +2071,28 @@ fn start_llama(opts: &Value) -> Result<Value, String> {
                 return Ok(r);
             }
             Err(e) => {
-                let head = e.split("【錯誤詳情】").next().unwrap_or("");
-                let lower = head.to_lowercase();
-                // 帶了加速檔卻啟動失敗：錯誤訊息不一定含 dflash 字樣
-                // （可能只寫 failed to load model / unknown architecture），
-                // 載入類錯誤一律先退回不用加速重試一次，不讓加速檔擋住主模型。
-                let load_like = lower.contains("dflash") || lower.contains("mtp")
-                    || lower.contains("spec") || lower.contains("draft")
-                    || lower.contains("load") || lower.contains("model")
-                    || lower.contains("architecture") || lower.contains("tensor")
-                    || lower.contains("vocab") || lower.contains("context");
-                if !no_dflash
-                    && (e.contains("--model-draft") || e.contains("draft-mtp"))
-                    && load_like
-                {
-                    notes.push("DFlash/MTP 加速輔助檔載入失敗，已自動改為不用加速啟動（主模型正常使用，請確認 dflash 與主模型版本對應）".to_string());
-                    no_dflash = true;
-                    cur["noDflash"] = json!(true);
-                    continue;
+                match aux_fallback_for(&e, no_dflash, no_mmproj) {
+                    Some(AuxFallback::Draft) => {
+                        notes.push("DFlash/MTP 加速輔助檔載入失敗，已自動改為不用加速啟動（主模型正常使用，請確認 dflash 與主模型版本對應）".to_string());
+                        no_dflash = true;
+                        cur["noDflash"] = json!(true);
+                        continue;
+                    }
+                    Some(AuxFallback::Mmproj) => {
+                        notes.push("視覺 mmproj 載入失敗，已自動改以純文字模式啟動（視覺功能不可用，請補下載相容的 mmproj）".to_string());
+                        no_mmproj = true;
+                        cur["noMmproj"] = json!(true);
+                        continue;
+                    }
+                    None => {}
                 }
-                if !no_mmproj && e.contains("--mmproj") && load_like {
-
-                    notes.push("視覺 mmproj 載入失敗，已自動改以純文字模式啟動（視覺功能不可用，請補下載相容的 mmproj）".to_string());
-                    no_mmproj = true;
-                    cur["noMmproj"] = json!(true);
-                    continue;
-                }
+                let msg = e.message;
                 let mode = get_str(&cur, "deviceMode");
                 if (mode.is_empty() || mode == "auto")
                     && !force_cpu
-                    && e.contains("執行裝置：GPU")
+                    && msg.contains("執行裝置：GPU")
                 {
-                    let first = e.split('。').next().unwrap_or("").to_string();
+                    let first = msg.split('。').next().unwrap_or("").to_string();
                     notes.push(format!(
                         "GPU（Vulkan）啟動失敗，已自動改用 CPU 啟動（原錯誤：{}）",
                         first
@@ -2080,16 +2102,16 @@ fn start_llama(opts: &Value) -> Result<Value, String> {
                     continue;
                 }
                 if !notes.is_empty() {
-                    return Err(format!("{}（已嘗試自動退回：{}）", e, notes.join("；")));
+                    return Err(format!("{}（已嘗試自動退回：{}）", msg, notes.join("；")));
                 }
-                return Err(e);
+                return Err(msg);
             }
         }
     }
     Err("llama-server 啟動失敗（自動退回重試後仍失敗）。".to_string())
 }
 
-fn start_llama_once(opts: &Value) -> Result<Value, String> {
+fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
     // port 省略/0/"auto" = 自動選空閒埠；給定 port 被佔用自動改埠
     // （strictPort=true 才報錯）。實際埠回在 status.port / llmPrefs。
     let requested_port: Option<u64> = match opts.get("port") {
@@ -2105,7 +2127,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
         return Err(format!(
             "找不到模型檔：{}，請先下載模型。",
             if model_path.is_empty() { "（未指定）" } else { &model_path }
-        ));
+        ).into());
     }
     let gpus = detect_gpus();
     let (device, gpu_index, gpu_layers, gpu_name, device_note) =
@@ -2154,7 +2176,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
         } else {
             return Err(format!(
                 "已選 GPU 執行（{}），但目前的 llama-server 是 CPU 版（無 Vulkan/CUDA 後端）。GPU 版已內建於本程式，請清除進階設定自選的舊路徑後再啟動，或把執行裝置改為 CPU。【錯誤詳情】執行裝置：GPU（{}）。",
-                gpu_name, gpu_name));
+                gpu_name, gpu_name).into());
         }
     }
     // 啟動前檔案齊全性自我檢查（Windows exe 才檢查 DLL 清單；
@@ -2176,7 +2198,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
                     } else {
                         "CPU".to_string()
                     }
-                ));
+                ).into());
             }
         }
     }
@@ -2201,7 +2223,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
                 return Err(format!(
                     "port {} 已有其他服務在跑，請先關閉它，或換一個 port 再啟動。",
                     port
-                ));
+                ).into());
             }
             port = find_free_port(None, false)?;
             continue;
@@ -2225,6 +2247,9 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
         );
         extra2.extend(aux_args);
         let args = build_llama_args(&model_path, port, &extra2);
+        // 退回判斷依據：這次參數實際帶了什麼（不看輸出文字）
+        let used_draft = args.iter().any(|a| a == "--model-draft" || a == "draft-mtp");
+        let used_mmproj = args.iter().any(|a| a == "--mmproj");
         let err_context = format!(
             "llama-server：{}；模型：{}；啟動參數：{}；工作目錄：{}；執行裝置：{}",
             server_path,
@@ -2402,15 +2427,17 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
                     port = find_free_port(None, false)?;
                     continue;
                 }
-                return Err(last_error);
+                return Err(LlamaStartError { message: last_error, used_draft,
+                    used_mmproj, exited_or_timed_out: true });
             }
             None => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!(
-                    "llama-server 啟動逾時（模型載入太久或記憶體不足）。輸出（末段）：{}。【錯誤詳情】{}。",
-                    tail_disp, err_context
-                ));
+                return Err(LlamaStartError {
+                    message: format!(
+                        "llama-server 啟動逾時（模型載入太久或記憶體不足）。輸出（末段）：{}。【錯誤詳情】{}。",
+                        tail_disp, err_context),
+                    used_draft, used_mmproj, exited_or_timed_out: true });
             }
         }
     }
@@ -2418,7 +2445,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
         "llama-server 啟動失敗（找不到可用 port）。".to_string()
     } else {
         last_error
-    })
+    }.into())
 }
 
 fn start_ollama(
@@ -3180,8 +3207,11 @@ mod tests {
         let bundled_dir = dir.join("bundled");
         std::fs::create_dir_all(&bundled_dir).unwrap();
         let script = r#"#!/usr/bin/env python3
-import sys, json
+import sys, json, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+# #138 無輸出退回情境：帶加速檔直接無輸出結束；帶視覺檔無輸出卡住（逾時）
+if '--model-draft' in sys.argv: sys.exit(1)
+if '--mmproj' in sys.argv: time.sleep(30)
 port = int(sys.argv[sys.argv.index('--port') + 1])
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -3228,7 +3258,64 @@ HTTPServer(('127.0.0.1', port), H).serve_forever()
         // 停止後埠釋放
         assert!(TcpListener::bind(("127.0.0.1", port as u16)).is_ok());
         drop(blocker);
+        // #138 無輸出退回（真路徑）：帶 --model-draft 無輸出結束 ->
+        // 退回不用加速；仍帶 --mmproj 無輸出卡住逾時 -> 退回純文字；
+        // 第三次無輔助檔正常啟動。舊版靠英文關鍵字判斷，兩次都漏退回。
+        let draft_path = dir.join("dflash-mock-Q4_K_M.gguf");
+        std::fs::File::create(&draft_path).unwrap()
+            .set_len(60 * 1024 * 1024).unwrap();
+        let mmproj_path = dir.join("mmproj-mock-f16.gguf");
+        std::fs::write(&mmproj_path, b"mmproj-mock").unwrap();
+        let started2 = start_inference(
+            &json!({
+                "kind": "llama", "deviceMode": "cpu",
+                "modelPath": model_path.to_string_lossy(),
+                "bundledDir": bundled_dir.to_string_lossy(),
+                "dir": dir.join("models").to_string_lossy(),
+                "draftPath": draft_path.to_string_lossy(),
+                "mmprojPath": mmproj_path.to_string_lossy(),
+                "port": 0, "pollMs": 50, "healthTimeoutMs": 2500
+            }),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(started2["running"], true);
+        assert_eq!(started2["mmproj"], "");
+        assert_eq!(started2["dflash"], "");
+        let notes = started2["fallbackNotes"].as_array().unwrap();
+        assert_eq!(notes.len(), 2, "{:?}", started2);
+        assert!(notes[0].as_str().unwrap().contains("不用加速"), "{:?}", notes);
+        assert!(notes[1].as_str().unwrap().contains("純文字"), "{:?}", notes);
+        assert!(started2["deviceNote"].as_str().unwrap().contains("不用加速"));
+        assert_eq!(stop_inference()["stopped"], "llama");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #138 退回判斷：只看參數帶了什麼＋結束/逾時，不看輸出文字。
+    #[test]
+    fn aux_fallback_no_output_cases() {
+        let mk = |used_draft, used_mmproj, exited_or_timed_out| LlamaStartError {
+            // 無輸出錯誤訊息：不含 dflash/mmproj/load 等任何英文關鍵字
+            message: "llama-server 已結束。llama-server 沒有輸出任何訊息（stderr 為空）"
+                .to_string(),
+            used_draft, used_mmproj, exited_or_timed_out,
+        };
+        // 加速檔無輸出結束 / 視覺檔無輸出逾時（同一 exited_or_timed_out 標記）
+        assert_eq!(aux_fallback_for(&mk(true, false, true), false, false),
+            Some(AuxFallback::Draft));
+        assert_eq!(aux_fallback_for(&mk(false, true, true), false, false),
+            Some(AuxFallback::Mmproj));
+        // 兩者都帶：先退加速，下一輪（no_dflash）再退視覺
+        assert_eq!(aux_fallback_for(&mk(true, true, true), false, false),
+            Some(AuxFallback::Draft));
+        assert_eq!(aux_fallback_for(&mk(false, true, true), true, false),
+            Some(AuxFallback::Mmproj));
+        // 已退回過不重複；沒帶輔助檔不退回
+        assert_eq!(aux_fallback_for(&mk(true, false, true), true, false), None);
+        assert_eq!(aux_fallback_for(&mk(false, true, true), false, true), None);
+        assert_eq!(aux_fallback_for(&mk(false, false, true), false, false), None);
+        // spawn 失敗/缺檔等非結束/逾時：不退回（拿掉輔助檔也沒用）
+        assert_eq!(aux_fallback_for(&mk(true, true, false), false, false), None);
     }
 
     #[test]

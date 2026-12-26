@@ -1496,6 +1496,7 @@ function createInferenceManager(deps) {
       } catch (e) {
         const err = describeLlamaExit({ kind: 'error', error: e }, '', errContext);
         err.device = dev.device; err.usedMmproj = usedMmproj; err.usedDflash = usedDflash;
+        err.startFailureKind = 'spawn-error';
         throw err;
       }
       const thisChild = child;
@@ -1551,6 +1552,10 @@ function createInferenceManager(deps) {
         lastError = describeLlamaExit(exited, childLogTail, errContext);
         lastError.device = dev.device;
         lastError.usedMmproj = usedMmproj; lastError.usedDflash = usedDflash;
+        /* #138 退回判斷依據：程序結束（exit）才退回輔助檔；
+           spawn 錯誤（error）拿掉輔助檔也沒用，不退回。 */
+        lastError.startFailureKind =
+          exited.kind === 'exit' ? 'exit' : 'spawn-error';
         /* 埠被搶走（競態）才換埠重試；模型/記憶體等錯誤直接回報 */
         if (attempt < maxAttempts && isPortInUseLog(childLogTail)) {
           port = await findFreePort(0);
@@ -1564,16 +1569,19 @@ function createInferenceManager(deps) {
         '；啟動參數：' + args.join(' ') + '；工作目錄：' + path.dirname(serverPath) + '。');
       timeoutErr.device = dev.device;
       timeoutErr.usedMmproj = usedMmproj; timeoutErr.usedDflash = usedDflash;
+      timeoutErr.startFailureKind = 'timeout';
       timeoutErr.logTail = childLogTail;
       throw timeoutErr;
     }
     throw lastError || new Error('llama-server 啟動失敗（找不到可用 port）。');
   }
 
-  /* 自動修復退回：mmproj 載入失敗 -> 純文字模式重試；
-     自動裝置模式下 GPU/Vulkan 啟動失敗 -> CPU 重試。
-     使用者明確選 GPU 時不擅自退回，誠實報錯。退回成功會在
-     deviceNote 明說，不假裝 GPU/視覺可用。 */
+  /* 自動修復退回：帶了加速/視覺檔且程序結束或啟動逾時（含無輸出
+     崩潰/無輸出逾時）-> 不用加速/純文字重試一次，不看輸出文字關鍵字
+     （#138：無輸出時錯誤訊息不含關鍵字，靠關鍵字會漏退回；與 Rust
+     版 aux_fallback_for 同規格）。自動裝置模式下 GPU/Vulkan 啟動
+     失敗 -> CPU 重試。使用者明確選 GPU 時不擅自退回，誠實報錯。
+     退回成功會在 deviceNote 明說，不假裝 GPU/視覺可用。 */
   async function startLlama(opts) {
     let cur = Object.assign({}, opts);
     const notes = [];
@@ -1588,14 +1596,15 @@ function createInferenceManager(deps) {
         return r;
       } catch (e) {
         const text = (e && e.message) || '';
-        if (!cur.noDflash && e && e.usedDflash &&
-            /dflash|mtp|spec|draft/i.test(text)) {
+        const exitedOrTimedOut = e &&
+          (e.startFailureKind === 'exit' || e.startFailureKind === 'timeout');
+        if (!cur.noDflash && e && e.usedDflash && exitedOrTimedOut) {
           notes.push('DFlash/MTP 加速輔助檔載入失敗，已自動改為不用加速啟動' +
             '（主模型正常使用，請確認 dflash 與主模型版本對應）');
           cur = Object.assign({}, cur, { noDflash: true });
           continue;
         }
-        if (!cur.noMmproj && e && e.usedMmproj && /mmproj/i.test(text)) {
+        if (!cur.noMmproj && e && e.usedMmproj && exitedOrTimedOut) {
           notes.push('視覺 mmproj 載入失敗，已自動改以純文字模式啟動' +
             '（視覺功能不可用，請補下載相容的 mmproj）');
           cur = Object.assign({}, cur, { noMmproj: true });

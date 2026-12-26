@@ -146,6 +146,67 @@ const baseOpts = {
     fs.unlinkSync(wangDraft); fs.unlinkSync(wangModel);
   }
 
+  /* 2c) #138 加速檔無輸出結束 -> 不用加速退回（不靠關鍵字）。
+     stderr 完全為空，舊 Rust 版靠英文關鍵字會漏退回；JS 同規格驗證。 */
+  {
+    const wangModel = path.join(modelDir, 'Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf');
+    const wangDraft = path.join(modelDir, 'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf');
+    fs.writeFileSync(wangModel, 'GGUF-dummy');
+    const fd = fs.openSync(wangDraft, 'w');
+    fs.ftruncateSync(fd, 60 * 1024 * 1024); fs.closeSync(fd);
+    const { mgr, calls } = makeManager([
+      { exit: 1 },
+      { healthy: true }
+    ]);
+    const r = await mgr.start(Object.assign({}, baseOpts,
+      { deviceMode: 'cpu', modelPath: wangModel, draftPath: wangDraft }));
+    ok(calls.length === 2 && calls[0].args.includes('--model-draft') &&
+       !calls[1].args.includes('--model-draft') &&
+       /不用加速/.test(r.deviceNote),
+      '#138 加速檔無輸出結束退回不用加速：' + r.deviceNote);
+    await mgr.stop();
+    fs.unlinkSync(wangDraft); fs.unlinkSync(wangModel);
+  }
+
+  /* 2d) #138 視覺檔無輸出逾時 -> 純文字退回（不靠關鍵字） */
+  {
+    fs.writeFileSync(path.join(modelDir, 'mmproj-f16.gguf'), 'mmproj-dummy');
+    const { mgr, calls } = makeManager([
+      { hang: true },
+      { healthy: true }
+    ]);
+    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu',
+      healthTimeoutMs: 600,
+      mmprojPath: path.join(modelDir, 'mmproj-f16.gguf') }));
+    ok(calls.length === 2 && calls[0].args.includes('--mmproj') &&
+       !calls[1].args.includes('--mmproj') &&
+       /純文字模式/.test(r.deviceNote),
+      '#138 視覺檔無輸出逾時退回純文字：' + r.deviceNote);
+    await mgr.stop();
+    fs.unlinkSync(path.join(modelDir, 'mmproj-f16.gguf'));
+  }
+
+  /* 2e) spawn 失敗（非結束/逾時）不退回輔助檔：拿掉也沒用，不浪費重試 */
+  {
+    const wangModel = path.join(modelDir, 'Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf');
+    const wangDraft = path.join(modelDir, 'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf');
+    fs.writeFileSync(wangModel, 'GGUF-dummy');
+    const fd = fs.openSync(wangDraft, 'w');
+    fs.ftruncateSync(fd, 60 * 1024 * 1024); fs.closeSync(fd);
+    const { mgr, calls } = makeManager([{
+      throw: Object.assign(new Error('spawn llama-server.exe ENOENT'),
+        { code: 'ENOENT' })
+    }]);
+    let err = null;
+    try {
+      await mgr.start(Object.assign({}, baseOpts,
+        { deviceMode: 'cpu', modelPath: wangModel, draftPath: wangDraft }));
+    } catch (e) { err = e; }
+    ok(err && calls.length === 1,
+      'spawn ENOENT 帶加速檔也不退回重試（spawn 1 次）');
+    fs.unlinkSync(wangDraft); fs.unlinkSync(wangModel);
+  }
+
   /* 3) 缺檔預檢：明確報哪個檔、不 spawn */
   {
     const bareDir = path.join(tmp, 'bare');
