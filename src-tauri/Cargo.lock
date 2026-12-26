@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-editor-core-lib"
-version = "12.10.25"
+version = "12.10.26"
 dependencies = [
  "flate2",
  "serde_json",
@@ -2286,7 +2286,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-editor-tw"
-version = "12.10.25"
+version = "12.10.26"
 dependencies = [
  "base64 0.22.1",
  "pdf-editor-core-lib",

@@ -24,7 +24,8 @@
 
 | 版本 | 說明 |
 | --- | --- |
-| **[v12.10.25（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.25)** | 整合版：我的模型卡片新排版、快照/縮放排版重排、偏好左欄鍵盤上下選取、偏好設定改齒輪圖示、逐介面英俄翻譯零中文殘留＋長字不疊字、左側選單自訂（顯示勾選/拖曳排序/置頂置底）、語言切換改內建國旗 SVG。詳見 [RELEASE-v12.10.25.md](RELEASE-v12.10.25.md) |
+| **[v12.10.26（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.26)** | 補下載輔助檔分組卡片新排版、左側選單設定拖曳修復＋往上／往下按鈕。詳見 [RELEASE-v12.10.26.md](RELEASE-v12.10.26.md) |
+| **[v12.10.25](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.25)** | 整合版：我的模型卡片新排版、快照/縮放排版重排、偏好左欄鍵盤上下選取、偏好設定改齒輪圖示、逐介面英俄翻譯零中文殘留＋長字不疊字、左側選單自訂（顯示勾選/拖曳排序/置頂置底）、語言切換改內建國旗 SVG。詳見 [RELEASE-v12.10.25.md](RELEASE-v12.10.25.md) |
 | **[v12.10.24](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.24)** | 圖片尺寸保留（#99）：快照貼上維持框選原尺寸不再變小、整頁快照維持整頁尺寸；Windows 擷取圖以 96dpi 換算不再變大；調整大小後 Ctrl+C／右鍵複製圖片保留調整後尺寸。詳見 [RELEASE-v12.10.24.md](RELEASE-v12.10.24.md) |
 | **[v12.10.23](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.23)** | 上方 AI 功能列「AI 面板」群組新增「模型管理」入口，點擊直接開啟本機模型下載／啟動，不必先進偏好設定；英文／俄文字典同步。詳見 [RELEASE-v12.10.23.md](RELEASE-v12.10.23.md) |
 | **[v12.10.22](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.22)** | 隱藏命令視窗：點 AI 設定／模型管理／啟動模型時不再跳出黑色命令視窗。全部外部程序統一安靜運行，電腦資訊只偵測一次快取存檔，並加守門測試防止以後漏掉。詳見 [RELEASE-v12.10.22.md](RELEASE-v12.10.22.md) |
