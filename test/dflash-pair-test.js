@@ -6,9 +6,9 @@ ok(!MM.findDflashPair(files,'qwen3-8B-Q4_K_M.gguf'),'異家族不配');
 ok(MM.classifyAux(files,'Muse-Glimmer-1.5-30B.gguf').inapplicable.length===2,'不適用分類2');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aux-'));
 const main=path.join(dir,'Muse-Glimmer-1.5-30B-Q4_K_M.gguf');fs.writeFileSync(main,'x');
-fs.writeFileSync(path.join(dir,'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf'),Buffer.alloc(60*1024*1024));
+const big=p=>{fs.writeFileSync(p,'x');fs.truncateSync(p,60*1024*1024);};big(path.join(dir,'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf'));
 fs.writeFileSync(path.join(dir,'dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf'),'tiny');
-fs.writeFileSync(path.join(dir,'dflash-gemma4-E2B-Q4_K_M.gguf'),Buffer.alloc(60*1024*1024));
+big(path.join(dir,'dflash-gemma4-E2B-Q4_K_M.gguf'));
 const r=MM.pruneInapplicableAux(main);
 ok(r.removed.length===2&&r.kept.length===1,'刪除不適用保留適用 '+JSON.stringify(r));
 ok(MM.siblingDflash(main).includes('Q4_K_M'),'sibling挑適用');
@@ -18,3 +18,4 @@ ok(!args.includes('--mmproj')&&!args.includes('--model-draft'),'未挑選不自�
 const args2=MM.buildLlamaArgs(main,8080,'/x/mmproj-a.gguf',{device:'cpu'},'/x/dflash-a.gguf');
 ok(args2.includes('--mmproj')&&args2.includes('--model-draft'),'使用者挑選才帶入');
 console.log('total',n);
+fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
