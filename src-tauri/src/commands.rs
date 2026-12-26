@@ -1,3 +1,11 @@
+
+/// 安靜運行，不彈 CMD 視窗（CREATE_NO_WINDOW）
+fn no_window_command(prog: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(prog);
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
+    c
+}
 //! Tauri commands：原 Electron main/IPC 的等效實作 + LLM + Rust 核心。
 //! 前端經 src/renderer/bridge.js 對映 window.api 介面，操作方式不變。
 //! v12 全功能支援：Office/網頁轉 PDF、OCR、簽章驗證、TSA、掃描器、
@@ -406,7 +414,7 @@ fn temp_file(name: &str, base64: &str) -> Result<PathBuf, String> {
 pub fn list_printers() -> Result<Value, String> {
     #[cfg(target_os = "windows")]
     {
-        let out = std::process::Command::new("powershell")
+        let out = no_window_command("powershell")
             .args(["-NoProfile", "-Command",
                 "Get-CimInstance Win32_Printer | ForEach-Object { \"$($_.Name)|$($_.Default)|$($_.PrinterStatus)\" }"])
             .output()
@@ -524,7 +532,7 @@ try {{
             landscape = if landscape.unwrap_or(false) { "true" } else { "false" });
         let script_path = temp_file(&format!("print-{}.ps1", stamp),
             &STANDARD.encode(script.as_bytes()))?;
-        let out = std::process::Command::new("powershell")
+        let out = no_window_command("powershell")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                    &script_path.to_string_lossy()])
             .output()
@@ -574,7 +582,7 @@ pub fn print_pdf(
             "$ErrorActionPreference='Stop'; try {{ Start-Process -FilePath {} -Verb PrintTo -ArgumentList {} -ErrorAction Stop; 'PRINTED' }} catch {{ Write-Error $_.Exception.Message; exit 1 }}",
             ps_quote(&path.to_string_lossy()),
             ps_quote(&format!("\"{}\"", printer_name)));
-        let out = std::process::Command::new("powershell")
+        let out = no_window_command("powershell")
             .args(["-NoProfile", "-Command", &script])
             .output()
             .map_err(|e| format!("送印失敗：{}", e))?;
