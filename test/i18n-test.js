@@ -104,4 +104,25 @@ for (const z of ['（已設定 3 顆）',
   ok(!/[\u4e00-\u9fff]/.test(I.t('en', z)), 'en composite: ' + z);
   ok(!/[\u4e00-\u9fff]/.test(I.t('ru', z)), 'ru composite: ' + z);
 }
+// #154 逐介面守門（wang 2026-12-26 多張截圖：模型/AI/書籤/巨集/圖章庫/
+// 多文件搜尋…）：掃描全部 renderer JS 的中文動態字串字面值，
+// 英/俄翻譯後不得殘留中文。新增對話框/狀態字串沒補字典就會紅。
+for (const name of fs.readdirSync(rendererDir)) {
+  if (!/\.js$/.test(name) || name.endsWith('.min.js')) continue;
+  const src = fs.readFileSync(path.join(rendererDir, name), 'utf8');
+  const strs = new Set();
+  for (const m of src.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) {
+    const s = (m[1] || m[2] || m[3] || '').replace(/<[^>]+>/g, ' ').trim();
+    if (/[\u4e00-\u9fff]/.test(s) && s.length < 300) strs.add(s);
+  }
+  for (const z of strs) {
+    ok(!/[\u4e00-\u9fff]/.test(I.t('en', z)), 'en dynamic ' + name + ': ' + z);
+    ok(!/[\u4e00-\u9fff]/.test(I.t('ru', z)), 'ru dynamic ' + name + ': ' + z);
+  }
+}
+// 疊字守門：對話框勾選標籤不鎖寬、圖章格彈性換行
+const css = fs.readFileSync(path.join(rendererDir, 'styles.css'), 'utf8');
+ok(css.includes('label:has(> input[type=checkbox])'), 'modal checkbox labels flexible (#154)');
+ok(css.includes('minmax(min(140px,100%),1fr)'), 'stamp grid flexible (#154)');
+ok(css.includes('overflow-wrap:anywhere'), 'long en/ru words wrap (#154)');
 console.log(`i18n-test: ${n} passed, 0 failed`);

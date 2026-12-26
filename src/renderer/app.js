@@ -7354,7 +7354,7 @@ Object.assign(actions, {
     status('偏好設定已儲存');
   },
   about: async () => {
-    await showModal('關於 PWD-Editor v12.10.24',
+    await showModal('關於 PWD-Editor v12.10.25',
       '<p>PWD-Editor（PingtungWanDan PDF Editor），原創開發的離線 PDF 編輯器，繁體中文介面。</p>' +
       '<p class="hint">完整功能對照表請看 ZIP 裡的「功能對照表.txt」，逐項標示已完成／部分完成／未完成。' +
       'OCR 使用開源 Tesseract（繁中+英文），準確率可能低於商業引擎。AI 助理依需求不做。</p>');
@@ -7367,7 +7367,7 @@ function showSide(name) {
   $$('#side-tabs button, #side-tabs2 button').forEach(b => b.classList.toggle('active', b.dataset.side === name));
   $$('.side-pane').forEach(p => p.classList.toggle('active', p.id === 'side-' + name));
   if (name === 'annots') buildAnnotList();
-  if (name === 'attach') buildAttachPanel();
+  if (name === 'attach' || name === 'layers') buildAttachPanel();
 }
 function bindUI() {
   $$('.tab').forEach(tab => tab.addEventListener('click', () => {

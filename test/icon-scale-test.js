@@ -333,6 +333,16 @@ function makeEnv(prefs, prefEls) {
     !/--rb-icon-lg:40px/.test(css));
   check('CSS 右鍵選單滑桿樣式存在', css.includes('#ribbon-ctx-menu .rcm-slider'));
 
+  /* 偏好設定圖示須為齒輪，不得與淺色模式太陽混淆（wang 2026-12-26） */
+  const html = fs.readFileSync(path.join(ROOT, 'src/renderer/index.html'), 'utf8');
+  const sym = id => (html.match(new RegExp('<symbol id="' + id + '"[^>]*>(.*?)</symbol>')) || [])[1] || '';
+  check('偏好設定圖示是齒輪（封閉齒形路徑+中心圓）',
+    /<path d="M[\d. ]+L/.test(sym('i-prefs')) && sym('i-prefs').includes('Z') &&
+    sym('i-prefs').includes('<circle cx="12" cy="12" r="3"'));
+  check('偏好設定圖示不是太陽光芒、與淺色模式圖示不同',
+    !sym('i-prefs').includes('M12 2.8v3') && sym('i-prefs') !== sym('i-light') &&
+    sym('i-light').includes('M12 2v2'));
+
   console.log('\nicon-scale-test: ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -127,10 +127,35 @@ app.whenReady().then(async () => {
     'Muse-Glimmer-1.5-30B-LoRA.gguf']),
     '主模型+勾選的 mmproj+dflash+mtp+LoRA 下載 ' + downloads.join(','));
   const local = await js(`document.getElementById('mm-local').innerText`);
-  ok(local.includes('視覺 mmproj 可用') && local.includes('DFlash 加速可用')
-    && local.includes('MTP 加速可用') && local.includes('LoRA 可用')
-    && local.includes('自行挑選') && local.includes('不自動套用'),
-    '已下載清單標明輔助檔可用、LoRA 自行挑選不自動套用');
+  ok(local.includes('輔助檔可用') && local.includes('輔助檔')
+    && local.includes('自行挑選，不自動套用') && local.includes('刪除模型')
+    && local.includes('補下載輔助檔（視覺/加速/LoRA）') && local.includes('啟動'),
+    '新排版：輔助檔可用小標籤＋輔助檔區＋底部補下載/刪除模型/啟動');
+  await js(`document.querySelector('[data-mm-tab="mine"]').click();0`);
+  await sleep(300);
+  const layout = await js(`(()=>{const box=document.getElementById('mm-local');
+    const rows=[...box.querySelectorAll('.mm-aux-row')];
+    const rects=rows.map(r=>{const sel=r.querySelector('select');
+      const del=r.querySelector('[data-delete-aux]');
+      const lab=r.querySelector('.mm-aux-label');
+      return {selX:Math.round(sel.getBoundingClientRect().x),
+        selW:Math.round(sel.getBoundingClientRect().width),
+        delX:Math.round(del.getBoundingClientRect().x),
+        labX:Math.round(lab.getBoundingClientRect().x)};});
+    const title=box.querySelector('.mm-card-title b');
+    const foot=box.querySelector('.mm-card-foot');
+    return {rows:rows.length, rects,
+      titleOneLine:title.getBoundingClientRect().height<30,
+      footHasStart:!!foot.querySelector('[data-start]'),
+      footHasDelete:!!foot.querySelector('[data-delete-model]'),
+      footHasSupplement:!!foot.querySelector('[data-mmproj]')};})()`);
+  ok(layout.rows===3 && layout.titleOneLine && layout.footHasStart &&
+     layout.footHasDelete && layout.footHasSupplement &&
+     layout.rects[0].selW>200 && layout.rects.every(r=>r.selX===layout.rects[0].selX &&
+       r.selW===layout.rects[0].selW && r.delX===layout.rects[0].delX &&
+       r.labX===layout.rects[0].labX),
+    '新排版三列對齊（標籤/下拉/刪除同 x 同寬）、名稱一整行、底部按鈕齊 ' +
+    JSON.stringify(layout));
   const auxUi = await js(`(()=>{const box=document.getElementById('mm-local');
     const btns=[...box.querySelectorAll('[data-delete-aux]')];
     return {kinds:btns.map(b=>b.dataset.auxKind),

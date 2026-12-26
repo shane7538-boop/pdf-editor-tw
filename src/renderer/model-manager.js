@@ -1098,34 +1098,40 @@ function auxSelectHtml(m, i) {
     '<button type="button" class="mm-btn-danger" data-delete-aux="' + i +
     '" data-aux-kind="' + kind + '" title="刪除目前選到的檔案（只刪這個檔案）"' +
     (!selectedPath || selectedPath === '__builtin__' ? ' disabled' : '') + '>刪除</button>';
-  const row = (label, attr, kind, optionsHtml, selectedPath) =>
-    '<div class="mm-aux-row"><label class="hint">' + label + ' <select data-aux-' + attr + '="' + i + '">' +
-    optionsHtml + '</select></label>' + deleteBtn(kind, selectedPath) + '</div>';
+  /* 新排版（wang 2026-12-26 同意設計圖）：輔助檔獨立一區，
+     視覺/加速/LoRA 三列對齊（標籤左、下拉中、刪除右），
+     ★建議一行淡色小字放在下拉下方，不再擠成一團。 */
+  const row = (label, attr, kind, optionsHtml, selectedPath, hintHtml) =>
+    '<div class="mm-aux-row"><span class="mm-aux-label">' + label + '</span>' +
+    '<select data-aux-' + attr + '="' + i + '" aria-label="' + label + '">' +
+    optionsHtml + '</select>' + deleteBtn(kind, selectedPath) +
+    '<span class="mm-aux-hint hint">' + hintHtml + '</span></div>';
   return '<div class="mm-aux-select">' +
+    '<div class="mm-aux-head"><b>輔助檔</b>' +
+    '<span class="hint">自行挑選，不自動套用</span></div>' +
     row('視覺模型', 'vision', 'vision',
-      opt(visionOpts, ch.mmprojPath, recVision, 'vision'), ch.mmprojPath) +
-    '<span class="hint">' + (recVision
-      ? '★ 建議使用視覺模型：' + esc(recVision.name) + '（' +
-        esc(auxRecommendReason(recVision, m.name, 'mmproj')) + '）'
-      : '視覺模型：尚無可建議的 mmproj，可到搜尋下載自行勾選') + '</span>' +
+      opt(visionOpts, ch.mmprojPath, recVision, 'vision'), ch.mmprojPath,
+      recVision
+        ? '★ 建議使用 ' + esc(recVision.name) + '（' +
+          esc(auxRecommendReason(recVision, m.name, 'mmproj')) + '）'
+        : '尚無可建議的 mmproj，可到搜尋下載自行勾選') +
     row('加速模型', 'accel', 'accel',
       (hasBuiltinMtp(m.name) ? '<option value="__builtin__"' + (ch.draftPath === '__builtin__' ? ' selected' : '') + '>內建 MTP</option>' : '') +
-      opt(accelOpts, ch.draftPath, recAccel, 'accel'), ch.draftPath) +
-    '<span class="hint">' + (recAccel
-      ? '★ 建議使用加速模型：' + esc(recAccel.name) + '（' +
-        (recAccelType === 'mtp' ? 'MTP 優先，較穩省記憶體' : 'DFlash 備選') +
-        '；MTP 與 DFlash 選一種就好）'
-      : '加速模型：尚無可建議的 MTP/DFlash，可到搜尋下載自行勾選（MTP 優先）') +
-    '。自行挑選，不自動配對。</span>' +
+      opt(accelOpts, ch.draftPath, recAccel, 'accel'), ch.draftPath,
+      recAccel
+        ? '★ 建議使用 ' + esc(recAccel.name) + '（' +
+          (recAccelType === 'mtp' ? 'MTP 優先，較穩省記憶體' : 'DFlash 備選') +
+          '；MTP 與 DFlash 選一種就好）'
+        : '尚無可建議的 MTP/DFlash，可到搜尋下載自行勾選（MTP 優先）') +
     row('LoRA 模型', 'lora', 'lora',
-      opt(loraOpts, ch.loraPath, recLora, 'lora'), ch.loraPath) +
-    '<span class="hint">' + (recLora
-      ? '★ 建議使用 LoRA 模型：' + esc(recLora.name) + '（' +
-        esc(auxRecommendReason(recLora, m.name, 'adapter')) + '）'
-      : loraOpts.length
-        ? 'LoRA 模型：下載後不會自動套用；選了才套用，選「不使用」就不套用。'
-        : 'LoRA 模型：尚無已下載的 LoRA，可到搜尋下載自行勾選；下載後不會自動套用。') +
-    '。自行挑選，不自動套用。</span></div>';
+      opt(loraOpts, ch.loraPath, recLora, 'lora'), ch.loraPath,
+      recLora
+        ? '★ 建議使用 LoRA 模型：' + esc(recLora.name) + '（' +
+          esc(auxRecommendReason(recLora, m.name, 'adapter')) + '）'
+        : loraOpts.length
+          ? '下載後不會自動套用；選了才套用，選「不使用」就不套用'
+          : '尚無已下載的 LoRA，可到「搜尋下載」自行勾選；下載後不會自動套用') +
+    '</div>';
 }
 function renderLocal() {
   const box = $('#mm-local', panel);
@@ -1146,43 +1152,45 @@ function renderLocal() {
     starting: '<span class="mm-badge mm-badge-starting">啟動中</span>',
     downloaded: '<span class="mm-badge mm-badge-downloaded">已下載</span>'
   })[stateOf(m)];
-  box.innerHTML = visible.map(({ m, i }) =>
-    '<div class="mm-item mm-item-' + stateOf(m) + '"><div class="mm-item-main">' +
-    badgeOf(m) + ' <b>' + esc(m.name) + '</b>' +
-    ((m.repoId || m.repoFolder) ? ' <span class="hint">' + esc(m.repoId || decodeRepoFolder(m.repoFolder)) + '</span>' : '') +
-    (pairedMmproj(m)
-      ? ' <span class="hint">＋輔助檔・視覺 mmproj 可用（' + esc(pairedMmproj(m).name) + '，自行挑選使用）</span>'
-      : (mmprojState(m).missing
-          ? ' <span class="hint" style="color:#c62828">⚠ 多模態模型缺視覺 mmproj，視覺不可用</span>' : '')) +
-    (pairedDflash(m)
-      ? ' <span class="hint">＋輔助檔・DFlash 加速可用（' + esc(pairedDflash(m).name) + '，自行挑選使用）</span>'
-      : '') +
-    (pairedMtp(m)
-      ? ' <span class="hint">＋輔助檔・MTP 加速可用（' + esc(pairedMtp(m).name) + '，自行挑選使用）</span>'
-      : (hasBuiltinMtp(m.name)
-          ? ' <span class="hint">＋內建 MTP 加速（在加速模型選單挑選啟用）</span>' : '')) +
-    (pairedLora(m)
-      ? ' <span class="hint">＋輔助檔・LoRA 可用（' + esc(pairedLora(m).name) + '，自行挑選套用，不自動套用）</span>'
-      : '') +
-    (m.partial ? '' : auxSelectHtml(m, i)) +
-    '<br><span class="hint">' +
-    (m.partial
+  box.innerHTML = visible.map(({ m, i }) => {
+    const running = runningInf && runningInf.kind === 'llama' && runningInf.model === m.name;
+    const hasAux = !!(pairedMmproj(m) || pairedDflash(m) || pairedMtp(m) || pairedLora(m));
+    const auxPill = m.partial ? ''
+      : hasAux ? '<span class="mm-aux-pill">● 輔助檔可用</span>'
+      : mmprojState(m).missing
+        ? '<span class="mm-aux-pill mm-aux-pill-warn">⚠ 多模態模型缺視覺 mmproj，視覺不可用</span>'
+        : hasBuiltinMtp(m.name)
+          ? '<span class="mm-aux-pill">● 內建 MTP 加速</span>' : '';
+    const sizeText = m.partial
       ? (downloadingFile === m.name
         ? '下載中（已下載 ' + fmtBytes(m.partSize) + '）'
         : '未完成（已下載 ' + fmtBytes(m.partSize) + '，可續傳）')
-      : fmtBytes(m.size)) +
-    '</span></div>' +
-    (m.partial
+      : fmtBytes(m.size);
+    const footerLeft = m.partial
       ? '<button data-resume="' + i + '"' +
         (downloadingFile === m.name ? ' disabled' : '') + '>續傳下載</button>'
-      : (runningInf && runningInf.kind === 'llama' && runningInf.model === m.name
-          ? '<span class="hint">運行中・埠 ' + runningInf.port + '</span>' +
-            '<button data-stop-model="' + i + '">停止</button>'
-          : '<button data-mmproj="' + i + '">補下載輔助檔（視覺/加速/LoRA）</button>' +
-             '<button class="mm-btn-primary" data-start="' + i + '">' +
-            (runningInf ? '切換啟動（先停舊）' : '啟動') + '</button>')) +
-     '<button class="mm-btn-danger" data-delete-model="' + i + '" title="刪除模型檔案（含 mmproj/dflash/mtp/LoRA 輔助檔）">刪除</button>' +
-    '</div>').join('');
+      : running
+        ? '<span class="hint">運行中・埠 ' + runningInf.port + '</span>'
+        : '<button data-mmproj="' + i + '">補下載輔助檔（視覺/加速/LoRA）</button>';
+    const footerRight = (running
+        ? '<button data-stop-model="' + i + '">停止</button>'
+        : m.partial ? ''
+        : '<button class="mm-btn-primary" data-start="' + i + '">' +
+          (runningInf ? '切換啟動（先停舊）' : '啟動') + '</button>');
+    return '<div class="mm-item mm-item-' + stateOf(m) + '">' +
+    '<div class="mm-card-head">' + badgeOf(m) +
+    '<div class="mm-card-title"><b>' + esc(m.name) + '</b>' +
+    ((m.repoId || m.repoFolder)
+      ? '<span class="mm-card-repo hint">' + esc(m.repoId || decodeRepoFolder(m.repoFolder)) + '</span>' : '') +
+    '</div>' +
+    '<div class="mm-card-meta"><span class="mm-card-size">' + sizeText + '</span>' +
+    auxPill + '</div></div>' +
+    (m.partial ? '' : auxSelectHtml(m, i)) +
+    '<div class="mm-card-foot"><div class="mm-card-foot-left">' + footerLeft + '</div>' +
+    '<div class="mm-card-foot-right">' +
+    '<button class="mm-btn-danger" data-delete-model="' + i + '" title="刪除模型檔案（含 mmproj/dflash/mtp/LoRA 輔助檔）">刪除模型</button>' +
+    footerRight + '</div></div></div>';
+  }).join('');
   box.querySelectorAll('[data-delete-model]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const m = localModels[Number(btn.dataset.deleteModel)];

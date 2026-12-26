@@ -66,8 +66,8 @@ app.whenReady().then(async () => {
   check('I18nCore 已載入（dist lib/i18n-core.js）', await js(`!!window.I18nCore`),
     await js(`String(!!window.I18nCore)`));
   check('I18n 已建立', await js(`!!window.I18n`));
-  check('右上語言鈕在設定旁且含國旗', await js(`(()=>{const q=document.querySelector('#ui-lang-quick');return !!q && q.nextElementSibling && q.nextElementSibling.dataset.act==='prefs' && q.textContent.includes('🇹🇼') && q.textContent.includes('🇺🇸') && q.textContent.includes('🇷🇺');})()`));
-  await js(`(()=>{const q=document.querySelector('#ui-lang-quick');q.value='en';q.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  check('右上語言鈕在設定旁且含國旗', await js(`(()=>{const q=document.querySelector('#ui-lang-quick');return !!q && q.parentElement.nextElementSibling && q.parentElement.nextElementSibling.dataset.act==='prefs' && document.querySelectorAll('#ui-lang-menu .flag-ic').length===4 && !!q.querySelector('.flag-ic');})()`));
+  await js(`(()=>{document.querySelector('#ui-lang-menu [data-lang="en"]').click();})()`);
   await sleep(700);
   check('語言鈕切英文後分頁英文', await js(`document.querySelector('#tabs').textContent.includes('File')`));
   check('語言鈕偏好已保存', store.prefs && store.prefs.uiLanguage === 'en');
@@ -139,10 +139,10 @@ app.whenReady().then(async () => {
   await scanCheck('英文檔案後台無中文殘留');
   await js(`document.querySelector('#bs-back')?.click()`);
   await sleep(300);
-  await js(`(()=>{const q=document.querySelector('#ui-lang-quick');q.value='ru';q.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await js(`(()=>{document.querySelector('#ui-lang-menu [data-lang="ru"]').click();})()`);
   await sleep(800);
   await scanCheck('俄文全介面無中文殘留');
-  await js(`(()=>{const q=document.querySelector('#ui-lang-quick');q.value='zh-Hant';q.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await js(`(()=>{document.querySelector('#ui-lang-menu [data-lang="zh-Hant"]').click();})()`);
   await sleep(800);
   check('切回繁中還原',
     await js(`document.querySelector('#tabs').textContent.includes('檔案')`));
