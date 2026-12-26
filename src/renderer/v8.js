@@ -187,6 +187,9 @@ async function openPrefs(initialCat) {
         applyPrefs();
         if (el.id === 'pref-defaultZoom' && B.pages.length && B.store.prefs.defaultZoom)
           B.setScale(Math.max(0.1, B.store.prefs.defaultZoom / 100));
+        // 預設檢視模式隨選即時套用到目前文件（單頁/雙頁/連續捲動），不必重開文件
+        if (el.id === 'pref-defaultView' && B.pages.length && B.setViewMode)
+          B.setViewMode(B.store.prefs.defaultView);
         B.status('偏好設定已即時套用並保存');
       };
       el.addEventListener('change', onChange);

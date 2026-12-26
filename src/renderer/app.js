@@ -302,7 +302,7 @@ function commitTextEditor() {
   if (window.TextEdit && window.TextEdit.commitEditor) window.TextEdit.commitEditor(true);
 }
 async function openDocument(name, bytes, path, newTab) {
-  const openGen = viewModeGen;
+  let openGen = viewModeGen;
   commitTextEditor();
   status('開啟中…');
   try {
@@ -325,6 +325,7 @@ async function openDocument(name, bytes, path, newTab) {
     } catch (e) { /* ignore */ }
     // 書籤初始化（可編輯）
     d.extras.bookmarks = await outlineToBookmarks(src);
+    const genBeforeSwitch = viewModeGen;
     if (newTab || !docs.length) {
       saveDocState();
       docs.push(d);
@@ -336,6 +337,9 @@ async function openDocument(name, bytes, path, newTab) {
       await switchDoc(docs.length - 1 >= 0 ? docs.indexOf(d) : 0);
     }
     if (path) addRecent(name, path);
+    /* switchDoc 內部離開連續捲動會 bump viewModeGen，那不是使用者切模式，
+       不得因此擋掉預設檢視模式（顯示模式沒修正的真因之一）。 */
+    if (genBeforeSwitch === openGen) openGen = viewModeGen;
     // #9 偏好接線：預設檢視模式 + 預設縮放（0=符合寬度）
     const prefs = store.prefs || {};
     // 使用者在開檔非同步期間已切模式（例如雙頁→連續），預設檢視不得把他打回單頁

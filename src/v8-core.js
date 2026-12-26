@@ -88,7 +88,7 @@
     { id: 'language', name: '語言', settings: [
       S('uiLanguage', '介面語言', 'select', 'system', [['system', '跟隨系統'], ['zh-Hant', '繁體中文（台灣）'], ['en', 'English'], ['ru', 'Русский']]),
       S('docLanguage', '文件語言標記（另存時寫入 Lang）', 'text', 'zh-Hant')
-    ], note: '介面語言：分頁與主要按鈕已翻譯，深層對話框逐步補齊，未譯字串保留繁中。' },
+    ], note: '介面語言：切換後立即套用到整個介面（含偏好設定與對話框），文件內容不翻譯。' },
     { id: 'appearance', name: '外觀', settings: [
       S('dark', '深色模式', 'checkbox', false),
       S('accentColor', '強調色', 'color', '#1565c0')
