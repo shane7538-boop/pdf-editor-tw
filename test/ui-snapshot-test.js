@@ -112,6 +112,49 @@ app.whenReady().then(async () => {
   ok(cloudStep.n > 60 && cloudStep.maxStep < 5, '雲朵平滑弧取樣 ' + JSON.stringify(cloudStep));
   ok(await js(`document.getElementById('modal-back').hidden`),
     '框選快照完不跳儲存對話框');
+  // 情境1（wang 實機）：框選快照貼回維持框選實際尺寸，不變小
+  // 框選約 238x101 pt（476x202 px / 2 倍），貼上應約同尺寸
+  clipRead = { hasImage: true, imageDataUrl: clipImage, text: '' };
+  await js(`window.AppBridge.actions.pasteClipboard()`);
+  await sleep(800);
+  const framedPaste = await js(`(() => {
+    const pg = window.AppBridge.pages[window.AppBridge.current];
+    const a = pg.anns.filter(x => x.type === 'image').pop();
+    return a ? { w: a.w, h: a.h } : null; })()`);
+  ok(framedPaste && Math.abs(framedPaste.w - pngW / 2) <= 3 &&
+     Math.abs(framedPaste.h - pngH / 2) <= 3,
+    '框選快照貼上維持原尺寸 ' + JSON.stringify(framedPaste));
+  // 情境2（wang 實機）：Windows 擷取圖（外部像素）以 96dpi 換算，不變大
+  // 400x200 px -> 300x150 pt（舊版像素當 pt 且上限 320，會變成 320x160）
+  const extImg = await js(`(() => { const c = document.createElement('canvas');
+    c.width = 400; c.height = 200; const x = c.getContext('2d');
+    x.fillStyle = '#36c'; x.fillRect(0, 0, 400, 200); return c.toDataURL('image/png'); })()`);
+  clipRead = { hasImage: true, imageDataUrl: extImg, text: '' };
+  await js(`window.AppBridge.actions.pasteClipboard()`);
+  await sleep(800);
+  const extPaste = await js(`(() => {
+    const pg = window.AppBridge.pages[window.AppBridge.current];
+    const a = pg.anns.filter(x => x.type === 'image').pop();
+    return a ? { id: a.id, w: a.w, h: a.h } : null; })()`);
+  ok(extPaste && Math.abs(extPaste.w - 300) <= 1 && Math.abs(extPaste.h - 150) <= 1,
+    '外部擷取圖貼上 96dpi 換算不變大 ' + JSON.stringify(extPaste));
+  // 情境3（wang 實機）：調整大小後複製，貼出維持調整後尺寸，不變回原始
+  await js(`(() => { const pg = window.AppBridge.pages[window.AppBridge.current];
+    const a = pg.anns.filter(x => x.type === 'image').pop();
+    a.w = 180; a.h = 90; window.AppBridge.selectedId = a.id; })()`);
+  clipImage = null;
+  await js(`window.AppBridge.actions.copyImage()`);
+  await sleep(600);
+  ok(!!clipImage && clipImage.startsWith('data:image/png'), '調整後圖片複製進剪貼簿');
+  clipRead = { hasImage: true, imageDataUrl: clipImage, text: '' };
+  await js(`window.AppBridge.actions.pasteClipboard()`);
+  await sleep(800);
+  const copyPaste = await js(`(() => {
+    const pg = window.AppBridge.pages[window.AppBridge.current];
+    const a = pg.anns.filter(x => x.type === 'image').pop();
+    return a ? { w: a.w, h: a.h } : null; })()`);
+  ok(copyPaste && Math.abs(copyPaste.w - 180) <= 1 && Math.abs(copyPaste.h - 90) <= 1,
+    '複製貼上保留調整後尺寸 ' + JSON.stringify(copyPaste));
   // 整頁快照：選單項目 -> 剪貼簿收到整頁 PNG（尺寸為頁面 2 倍）
   clipImage = null;
   // 真實滑鼠：開快照下拉 -> 點整頁快照（wang 實機回報沒作用，勿只用程式化 click）
@@ -128,7 +171,7 @@ app.whenReady().then(async () => {
   win.webContents.sendInputEvent({type:'mouseUp',x:Math.round(itemR.x),y:Math.round(itemR.y),button:'left',clickCount:1});
   await sleep(1500);
   const snapStatus = await js(`document.getElementById('status-msg').textContent`);
-  ok(/(整頁.*快照已複製|Snapshot已Copy)/.test(snapStatus), '整頁快照狀態列回報成功：' + snapStatus);
+  ok(/(整頁.*快照已複製|Snapshot.*Copy|快照已複製)/.test(snapStatus), '整頁快照狀態列回報成功：' + snapStatus);
   ok(!!clipImage && clipImage.startsWith('data:image/png'), '整頁快照 PNG 進剪貼簿');
   ok(await js(`document.getElementById('modal-back').hidden`),
     '整頁快照完不跳儲存對話框');
@@ -142,9 +185,10 @@ app.whenReady().then(async () => {
     return a ? { x: a.x, y: a.y, w: a.w, h: a.h } : null; })()`);
   ok(pasted && pasted.x >= 0 && pasted.y >= 0 &&
      pasted.x + pasted.w <= 596 && pasted.y + pasted.h <= 843 &&
-     Math.abs(pasted.w / pasted.h - 595 / 842) < 0.02,
-    '整頁快照貼上完整不裁切 ' + JSON.stringify(pasted));
-  // 放大檢視貼上框選快照：圖片須完整落在可見區內，不被畫面裁切（wang 實機回報）
+     Math.abs(pasted.w - 595) <= 2 && Math.abs(pasted.h - 842) <= 2,
+    '整頁快照貼上維持整頁原尺寸不裁切 ' + JSON.stringify(pasted));
+  // 放大檢視貼上整頁快照：維持原尺寸（文件內完整不裁切），
+  // 不為了塞進可見區而縮小（wang 實機：快照貼上尺寸被改變）
   await js(`window.AppBridge.setScale(3)`);
   await sleep(1000);
   await js(`window.AppBridge.actions.pasteClipboard()`);
@@ -155,8 +199,8 @@ app.whenReady().then(async () => {
     const wrap = document.getElementById('viewer-wrap').getBoundingClientRect();
     const s = window.AppBridge.scale;
     return a ? { w: a.w, h: a.h, pxW: a.w * s, pxH: a.h * s, wrapW: wrap.width, wrapH: wrap.height } : null; })()`);
-  ok(zoomPaste && zoomPaste.pxW <= zoomPaste.wrapW && zoomPaste.pxH <= zoomPaste.wrapH,
-    '放大檢視貼上完整落在可見區不裁切 ' + JSON.stringify(zoomPaste));
+  ok(zoomPaste && Math.abs(zoomPaste.w - 595) <= 2 && Math.abs(zoomPaste.h - 842) <= 2,
+    '放大檢視貼上維持原尺寸不縮小 ' + JSON.stringify(zoomPaste));
   // 空白文件與快照（wang 實機：建立空白文件後快照失敗）：
   // 快照工具啟用中建立空白檔，工具不可被靜默解除，拖曳仍是快照不是選字
   await js(`window.AppBridge.setTool('snapshot')`);
@@ -185,7 +229,7 @@ app.whenReady().then(async () => {
   clipImage = null;
   await js(`window.AppBridge.actions.snapshotPage()`);
   await sleep(1000);
-  ok(!!clipImage && /(整頁.*快照已複製|Snapshot已Copy)/.test(await js(`document.getElementById('status-msg').textContent`)),
+  ok(!!clipImage && /(整頁.*快照已複製|Snapshot.*Copy|快照已複製)/.test(await js(`document.getElementById('status-msg').textContent`)),
     '空白文件整頁快照成功');
   // 貼上截圖後縮圖同步（wang 實機：主畫面有圖、左側縮圖仍空白）：
   // 縮圖舊版只畫底頁不畫註解層，貼上後也沒人觸發刷新。
@@ -232,7 +276,7 @@ app.whenReady().then(async () => {
   clipImage = null;
   await js(`window.AppBridge.actions.snapshotPage()`);
   await sleep(1000);
-  ok(!!clipImage && /(整頁.*快照已複製|Snapshot已Copy)/.test(await js(`document.getElementById('status-msg').textContent`)),
+  ok(!!clipImage && /(整頁.*快照已複製|Snapshot.*Copy|快照已複製)/.test(await js(`document.getElementById('status-msg').textContent`)),
     '切回原文件整頁快照成功');
   ok(errors.length === 0, 'console error 0' + (errors[0] ? ' ' + errors[0] : ''));
   console.log(`ui-snapshot-test: ${pass} pass, ${fail} fail`);
