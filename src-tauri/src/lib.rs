@@ -49,6 +49,7 @@ pub fn run() {
             commands::model_delete,
             commands::model_status,
             commands::model_runtime_install,
+            commands::clipboard_write_image_rgba,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri 應用程式啟動失敗")

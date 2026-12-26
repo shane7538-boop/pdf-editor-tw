@@ -667,13 +667,27 @@
       return true;
     },
     clipboardImage: async function (dataUrl) {
-      // Tauri/WebView2 下 fetch(data:...) 會 Failed to fetch（快照實機 bug）：
-      // 直接把 dataURL 的 base64 解成 Blob，不走網路/fetch。
+      // 整頁快照沒作用（wang 實機）：整頁渲染耗時，await 後
+      // navigator.clipboard.write 在 WebView2 常因啟用逾時/權限被拒。
+      // 先走 Rust 原生 Windows 剪貼簿（CF_DIB），失敗才退回 Web API。
       var m = String(dataUrl || '').match(/^data:([^;,]+)?(;base64)?,([\s\S]*)$/);
       if (!m) throw new Error('圖片資料格式不正確，無法複製到剪貼簿');
       var mime = m[1] || 'image/png';
       var bytes = m[2] ? base64ToBytes(m[3])
         : new TextEncoder().encode(decodeURIComponent(m[3]));
+      try {
+        var bmp = await createImageBitmap(new Blob([bytes], { type: mime }));
+        var cv = document.createElement('canvas');
+        cv.width = bmp.width; cv.height = bmp.height;
+        var cx = cv.getContext('2d');
+        cx.drawImage(bmp, 0, 0);
+        var rgba = cx.getImageData(0, 0, cv.width, cv.height).data;
+        await invoke('clipboard_write_image_rgba', {
+          width: cv.width, height: cv.height,
+          rgbaBase64: bytesToBase64(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength))
+        });
+        return true;
+      } catch (e) { /* 原生路徑失敗，退回 Web API */ }
       var blob = new Blob([bytes], { type: mime });
       var item = {};
       item[mime] = blob;
