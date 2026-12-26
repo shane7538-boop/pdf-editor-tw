@@ -129,7 +129,10 @@ pub fn run_with_timeout(
     args: &[String],
     timeout: Duration,
 ) -> Result<RunOutput, String> {
-    let mut child = Command::new(program)
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
+    let mut child = cmd
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
