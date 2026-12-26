@@ -1,4 +1,4 @@
-/* AI 功能列頁籤入口（wang 2026-12-26）UI 實測：上方 AI 功能列 5 入口逐一點擊開面板切頁籤。
+/* AI 功能列頁籤入口（wang 2026-12-26）UI 實測：上方 AI 功能列 5 頁籤入口＋模型管理入口。
    執行：xvfb-run -a npx electron --no-sandbox test/ui-ai-ribbon-test.js */
 const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('fs');
@@ -87,6 +87,20 @@ app.whenReady().then(async () => {
     ok(state.panelHidden === false && state.selected === 'true',
       '點功能列切到 ' + name + ' 頁籤 ' + JSON.stringify(state));
   }
+  /* wang 2026-12-26：模型管理也加到 AI 面板群組 */
+  const mmSel = '[data-panel="ai"] [data-act="v10ModelManager"]';
+  ok(await js(`!!document.querySelector(${JSON.stringify(mmSel)})`), 'AI 面板群組有模型管理入口');
+  await clickAt(mmSel);
+  await sleep(900);
+  const mm = await js(`(()=>{const b=document.getElementById('mm-back');
+    const tabs=[...document.querySelectorAll('[data-mm-tab]')].map(x=>x.dataset.mmTab);
+    return {hidden: b ? b.hidden : null, tabs}})()`);
+  ok(mm.hidden === false, '點模型管理開啟模型管理面板 ' + JSON.stringify(mm));
+  ok(['status','mine','recommend','search'].every(x=>mm.tabs.includes(x)),
+    '模型管理頁籤齊全 ' + JSON.stringify(mm.tabs));
+  await clickAt('#mm-close');
+  await sleep(400);
+  ok(await js(`document.getElementById('mm-back').hidden`) === true, '模型管理可關閉');
   const kept = await js(`({r:document.getElementById('ai-result').value,
     q:document.getElementById('ai-chat-input').value})`);
   ok(kept.r === '保留測試內容' && kept.q === '保留問題', '切換頁籤內容保留');

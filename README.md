@@ -24,7 +24,8 @@
 
 | 版本 | 說明 |
 | --- | --- |
-| **[v12.10.18（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.18)** | 上方 AI 功能列新增「AI 面板」群組：模型狀態／總結／翻譯／AI 對話／AI Agent／翻譯取代 5 個入口，點擊開啟 AI 結果面板並切到該頁籤，內容保留；英文／俄文字典同步。詳見 [RELEASE-v12.10.18.md](RELEASE-v12.10.18.md) |
+| **[v12.10.19（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.19)** | 上方 AI 功能列「AI 面板」群組新增「模型管理」入口，點擊直接開啟本機模型下載／啟動，不必先進偏好設定；英文／俄文字典同步。詳見 [RELEASE-v12.10.19.md](RELEASE-v12.10.19.md) |
+| [v12.10.18](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.18) | 上方 AI 功能列新增「AI 面板」群組：模型狀態／總結／翻譯／AI 對話／AI Agent／翻譯取代 5 個入口，點擊開啟 AI 結果面板並切到該頁籤，內容保留；英文／俄文字典同步。詳見 [RELEASE-v12.10.18.md](RELEASE-v12.10.18.md) |
 | **[v12.10.17](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.17)** | 翻譯取代譯成俄文遺漏中文字修復（#193）：單一「快」殘留不再算成功計入已取代，含任一漢字即嚴格重送、仍失敗未勾選標記；單字與半譯混排段落納入翻譯；短標題譯文擴寬不截斷。詳見 [RELEASE-v12.10.17.md](RELEASE-v12.10.17.md) |
 | **[v12.10.16](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.16)** | 全面補齊英文／俄文介面翻譯（#154）：功能列（寄送／作品集／動作編輯器等）、左側窗格、AI 面板五頁籤、偏好設定、模型管理、檔案後台與狀態列不再殘留中文；括號後綴與動態計數字串一併翻譯，新增全介面掃描守門測試。詳見 [RELEASE-v12.10.16.md](RELEASE-v12.10.16.md) |
 | **[v12.10.15](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.15)** | LoRA 輔助檔補齊自選套用：下載後不會自動套用，要到「我的模型」LoRA 選單自行挑選才會帶入，選「不使用」就不套用；LoRA 載入失敗會自動改為不用 LoRA 啟動並明說。視覺／加速／LoRA 選單後面都加「刪除」按鈕，只刪選到的那個輔助檔，不刪主模型和其他輔助檔。詳見 [RELEASE-v12.10.15.md](RELEASE-v12.10.15.md) |
