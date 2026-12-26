@@ -24,7 +24,8 @@
 
 | 版本 | 說明 |
 | --- | --- |
-| **[v12.10.11（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.11)** | 翻譯俄文殘留修復：小模型照抄中文不再計入已取代，自動嚴格重送（站名音譯、不留中文），仍失敗未勾選標記；圖示 □ 亂碼清除不壓原圖示；時刻表單行列不擴寬、俄文寬度估算修正減少重疊。書籤原地左右拖曳變更層級（上下改順序、中間成子書籤）。詳見 [RELEASE-v12.10.11.md](RELEASE-v12.10.11.md) |
+| **[v12.10.12（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.12)** | 本機模型設定改頁籤分類（目前狀態／AI 跑在哪裡／我的模型／推薦下載／搜尋下載／進階設定，推薦與搜尋分開）；推薦模型改 **gemma-4-E2B 優先**（移除舊 Qwen/Phi 推薦）；搜尋下載的輔助檔案改使用者自行勾選，系統只備註作用與建議（mmproj 視覺建議、MTP 優先加速、DFlash 備選，MTP 與 DFlash 二選一）；我的模型視覺與加速都顯示建議。詳見 [RELEASE-v12.10.12.md](RELEASE-v12.10.12.md) |
+| **[v12.10.11](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.11)** | 翻譯俄文殘留修復：小模型照抄中文不再計入已取代，自動嚴格重送（站名音譯、不留中文），仍失敗未勾選標記；圖示 □ 亂碼清除不壓原圖示；時刻表單行列不擴寬、俄文寬度估算修正減少重疊。書籤原地左右拖曳變更層級（上下改順序、中間成子書籤）。詳見 [RELEASE-v12.10.11.md](RELEASE-v12.10.11.md) |
 | [v12.10.10](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.10) | 軟體名稱改為 **屏東萬丹PDF編輯器（PWD-Editor）**：視窗標題、執行檔 `PWD-Editor.exe`、下載 ZIP 檔名同步更新；程式識別碼與使用者設定／已下載模型存放路徑不變，舊設定與模型不會消失；介面語言切換完整套用（繁中／英文／俄文立即生效）、預設檢視模式隨選即時套用、翻譯依目標語言篩選段落（選俄文也翻得動）。詳見 [RELEASE-v12.10.10.md](RELEASE-v12.10.10.md) |
 | [v12.10.9](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.9)** | 本機模型翻譯修復（#138）：雲端 API 不再被本機參數弄壞、無輸出時取消真停、傳輸錯誤保留已翻段落；視覺/加速檔使用者自行挑選，載入失敗（含無輸出結束/逾時）自動退回不用加速/純文字啟動並明說；書籤一鍵全選/取消全選、AI 智能書籤深度改大綱/+1/+2/+3 子層。詳見 [RELEASE-v12.10.9.md](RELEASE-v12.10.9.md) |
 | [v12.10.8](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.8) | 圖示/文字大小滑桿、介面多國語言（繁中/英文/俄文）；視覺/加速模型使用者自行挑選＋系統標註建議下載、電腦資訊只偵測一次、模型安靜運行不彈視窗；框選快照貼上不裁切、整頁快照修復、翻譯整份直接取代、圖片編輯器右側選單不遮蔽＋Ctrl+滾輪縮放。詳見 [RELEASE-v12.10.8.md](RELEASE-v12.10.8.md) |
