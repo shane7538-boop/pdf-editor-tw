@@ -664,7 +664,7 @@
       '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">' + esc(opts.title || '文件') + '</rdf:li></rdf:Alt></dc:title>\n' +
       '<dc:language><rdf:Bag><rdf:li>' + esc(opts.lang || 'zh-Hant') + '</rdf:li></rdf:Bag></dc:language>\n' +
       '<xmp:CreateDate>' + now + '</xmp:CreateDate><xmp:ModifyDate>' + now + '</xmp:ModifyDate>\n' +
-      '<xmp:CreatorTool>繁中 PDF 編輯器</xmp:CreatorTool><pdf:Producer>繁中 PDF 編輯器</pdf:Producer>\n' +
+      '<xmp:CreatorTool>PWD-Editor</xmp:CreatorTool><pdf:Producer>PWD-Editor</pdf:Producer>\n' +
       extra + '\n</rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end="w"?>';
   }
   function setXmpMetadata(doc, PDFLib, xml) {
@@ -705,7 +705,7 @@
     doc.catalog.set(PDFLib.PDFName.of('MarkInfo'),
       doc.context.register(doc.context.obj({ Marked: true })));
     if (opts.title) doc.setTitle(opts.title);
-    doc.setProducer('繁中 PDF 編輯器');
+    doc.setProducer('PWD-Editor');
     setXmpMetadata(doc, PDFLib, buildXmp({
       title: opts.title || doc.getTitle() || '文件', lang: opts.lang,
       pdfaid: { part: 2, conformance: 'B' }

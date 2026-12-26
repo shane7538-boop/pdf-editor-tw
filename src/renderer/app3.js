@@ -1408,7 +1408,7 @@ Object.assign(v3actions, {
     await B.showModal('傳送到 / 檔案關聯（虛擬印表機替代）',
       '<p>真正的虛擬印表機驅動無法放在免安裝 ZIP 裡，請用這三種替代方式：</p>' +
       '<p>1. <b>傳送到</b>：執行程式資料夾裡 <code>scripts\\install-sendto.ps1</code>（右鍵→用 PowerShell 執行），' +
-      '之後在任何 PDF 上按右鍵「傳送到 → 繁中 PDF 編輯器」即可開啟；' +
+      '之後在任何 PDF 上按右鍵「傳送到 → PWD-Editor」即可開啟；' +
       '<code>uninstall-sendto.ps1</code> 可移除。</p>' +
       '<p>2. <b>檔案關聯</b>：同一支腳本會註冊 .pdf 關聯（目前使用者，不需管理員）。</p>' +
       '<p>3. <b>列印成 PDF</b>：在其他程式列印時選 Windows 內建的「Microsoft Print to PDF」，' +
@@ -1419,14 +1419,14 @@ Object.assign(v3actions, {
   v3CliHelp: async () => {
     await B.showModal('命令列選項',
       '<pre style="white-space:pre-wrap;font-size:13px">' +
-      'PDF-Editor-TW.exe --open 檔案.pdf --page 5     開啟並跳到第 5 頁\n' +
-      'PDF-Editor-TW.exe --merge a.pdf b.pdf -o 合併.pdf\n' +
-      'PDF-Editor-TW.exe --watermark "機密" in.pdf -o out.pdf\n' +
-      'PDF-Editor-TW.exe --pagenumbers in.pdf -o out.pdf\n' +
-      'PDF-Editor-TW.exe --rotate 90 in.pdf -o out.pdf\n' +
-      'PDF-Editor-TW.exe --macro 巨集.json a.pdf b.pdf -o 輸出資料夾\n' +
-      'PDF-Editor-TW.exe --convert 文件.docx -o 文件.pdf\n' +
-      'PDF-Editor-TW.exe --help</pre>' +
+      'PWD-Editor.exe --open 檔案.pdf --page 5     開啟並跳到第 5 頁\n' +
+      'PWD-Editor.exe --merge a.pdf b.pdf -o 合併.pdf\n' +
+      'PWD-Editor.exe --watermark "機密" in.pdf -o out.pdf\n' +
+      'PWD-Editor.exe --pagenumbers in.pdf -o out.pdf\n' +
+      'PWD-Editor.exe --rotate 90 in.pdf -o out.pdf\n' +
+      'PWD-Editor.exe --macro 巨集.json a.pdf b.pdf -o 輸出資料夾\n' +
+      'PWD-Editor.exe --convert 文件.docx -o 文件.pdf\n' +
+      'PWD-Editor.exe --help</pre>' +
       '<p class="hint">批次命令執行完自動結束，成功回傳碼 0、用法錯誤 2、執行錯誤 1，方便寫批次檔。</p>');
   }
 });
