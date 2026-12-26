@@ -949,8 +949,11 @@ Object.assign(B.actions, {
   },
   v10TranslatePage: () => runAi('translate', '第 ' + (B.current + 1) + ' 頁',
     (st) => pagesText(B.current, B.current, st)),
-  v10TranslateDoc: () => runAi('translate', '整份文件',
-    (st) => pagesText(0, B.pages.length - 1, st)),
+  v10TranslateDoc: () => {
+    if (window.AgentUI && window.AgentUI.translateWholeDocReplace)
+      return window.AgentUI.translateWholeDocReplace();
+    openAiPane(); showAiTab('translate');
+  },
   v10AiPanel: () => openAiPane(),
   v10AiSettings: async () => {
     if (B.actions.prefs) await B.actions.prefs('ai');

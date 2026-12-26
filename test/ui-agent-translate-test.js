@@ -225,6 +225,15 @@ app.whenReady().then(async () => {
     check('#138 取消有通知後端 llm-chat-cancel', cancelCalls > 0,
       'cancelCalls=' + cancelCalls);
     fs.rmSync(HANG_FLAG, { force: true });
+    // wang：翻譯整份按鈕直接執行整份翻譯取代（不只預覽）
+    await ev(`(async()=>{const f=await window.api.readFilePath(${JSON.stringify(FIXTURE)});
+      await window.AppBridge.openDocument(f.name,f.bytes,f.path,false);})()`);
+    await sleep(500);
+    await ev(`window.AppBridge.actions.v10TranslateDoc()`);
+    check('翻譯整份直接取代整份文件', await waitFor(
+      `document.querySelector('#ai-tr-status').textContent.includes('已取代 3 段') &&
+       window.AppBridge.pages[1].anns.some(a=>a.type==='textblock'&&a.translatedByAgent)`),
+      await ev(`document.querySelector('#ai-tr-status').textContent`));
     check('console error 0', errs.length === 0, errs.join('; ').slice(0,200));
   } catch (e) { check('例外', false, e.message); }
   const fail = results.filter(r => !r).length;
