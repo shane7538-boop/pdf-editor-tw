@@ -435,7 +435,7 @@ pub fn list_printers() -> Result<Value, String> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let out = std::process::Command::new("lpstat")
+        let out = no_window_command("lpstat")
             .args(["-e"])
             .output()
             .map_err(|e| format!("列印表機失敗：{}", e))?;
