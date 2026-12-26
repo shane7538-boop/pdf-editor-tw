@@ -99,9 +99,12 @@ app.whenReady().then(async () => {
   await js(`document.getElementById('mm-file-download').click();0`);
   await sleep(800);
   const modal = await js(`document.getElementById('modal-body').innerText`);
-  ok(modal.includes('自動配對下載輔助檔') && modal.includes('mmproj-Muse')
+  ok(modal.includes('自行挑選要下載的視覺/加速輔助檔') && modal.includes('mmproj-Muse')
     && modal.includes('dflash-Muse') && modal.includes('mtp-Muse'),
-    '下載確認列出自動配對輔助檔');
+    '下載確認列出可挑選輔助檔（不自動配對）');
+  await js(`document.querySelectorAll('[data-aux-dl]').forEach(cb=>{
+    if (cb.closest('label').textContent.includes('Q4_K_M')) {
+      cb.checked=true; cb.dispatchEvent(new Event('change',{bubbles:true})); }});0`);
   await js(`document.getElementById('modal-ok').click();0`);
   await sleep(2500);
   ok(JSON.stringify(downloads) === JSON.stringify([
@@ -109,10 +112,11 @@ app.whenReady().then(async () => {
     'mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
     'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf',
     'mtp-Muse-Glimmer-1.5-30B-Q4_K_M.gguf']),
-    '主模型+mmproj+dflash+mtp 自動配對下載 ' + downloads.join(','));
+    '主模型+勾選的 mmproj+dflash+mtp 下載 ' + downloads.join(','));
   const local = await js(`document.getElementById('mm-local').innerText`);
-  ok(local.includes('視覺 mmproj 已配對') && local.includes('DFlash 加速已配對')
-    && local.includes('MTP 加速已配對'), '已下載清單標明輔助檔配對');
+  ok(local.includes('視覺 mmproj 可用') && local.includes('DFlash 加速可用')
+    && local.includes('MTP 加速可用') && local.includes('自行挑選'),
+    '已下載清單標明輔助檔可用、自行挑選');
   ok(!local.includes('dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf\n'),
     '輔助檔不當主模型列出');
   ok(errors.length === 0, 'console error 0' + (errors[0] ? ' ' + errors[0] : ''));

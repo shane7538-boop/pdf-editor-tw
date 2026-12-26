@@ -87,31 +87,33 @@ function ok(c, n) { assert(c, n); passed++; console.log('ok -', n); }
   ok(MM.findMtpPair([{name:'mtp-m-Q8_0.gguf'},{name:'mtp-m-Q4_K_M.gguf'}],'m-Q4_K_M.gguf').name
     === 'mtp-m-Q4_K_M.gguf', 'MTP 同量化配對');
   const auxDir = fs.mkdtempSync(path.join(require('os').tmpdir(),'aux-'));
-  for (const n of ['m-Q4_K_M.gguf','mmproj-m-Q4_K_M.gguf','dflash-m-Q4_K_M.gguf','mtp-m-Q4_K_M.gguf'])
-    fs.writeFileSync(path.join(auxDir,n),'x');
-  const autoArgs = MM.buildLlamaArgs(path.join(auxDir,'m-Q4_K_M.gguf'),8080,null,{device:'gpu',gpuIndex:0,gpuLayers:999}).join(' ');
-  ok(!autoArgs.includes('--mmproj') && !autoArgs.includes('--model-draft'),
-    '未挑選視覺/加速不自動配對');
+  for (const n of ['m-Q4_K_M.gguf','mmproj-m-Q4_K_M.gguf','dflash-m-Q4_K_M.gguf','mtp-m-Q4_K_M.gguf']) {
+    const fd = fs.openSync(path.join(auxDir,n),'w');
+    fs.ftruncateSync(fd, 60*1024*1024); fs.closeSync(fd);
+  }
+  /* #168 輔助檔使用者自行挑選，不自動配對 */
+  const unchosen = MM.buildLlamaArgs(path.join(auxDir,'m-Q4_K_M.gguf'),8080,null,{device:'gpu',gpuIndex:0,gpuLayers:999}).join(' ');
+  ok(!unchosen.includes('--mmproj') && !unchosen.includes('--model-draft'),
+    '未挑選不自動配對 mmproj/dflash');
   const gpuArgs = MM.buildLlamaArgs(path.join(auxDir,'m-Q4_K_M.gguf'),8080,
     path.join(auxDir,'mmproj-m-Q4_K_M.gguf'),{device:'gpu',gpuIndex:0,gpuLayers:999},
     path.join(auxDir,'dflash-m-Q4_K_M.gguf')).join(' ');
   ok(gpuArgs.includes('--mmproj') && gpuArgs.includes('--model-draft')
     && gpuArgs.includes('--spec-type draft-dflash') && gpuArgs.includes('--spec-draft-ngl 999'),
-    '使用者挑選 mmproj+dflash GPU 加速');
-  fs.unlinkSync(path.join(auxDir,'dflash-m-Q4_K_M.gguf'));
+    '挑選 mmproj+dflash GPU 加速帶入');
   const mtpArgs = MM.buildLlamaArgs(path.join(auxDir,'m-Q4_K_M.gguf'),8080,null,{device:'cpu'},
     path.join(auxDir,'mtp-m-Q4_K_M.gguf')).join(' ');
   ok(mtpArgs.includes('mtp-m-Q4_K_M.gguf') && mtpArgs.includes('--spec-type draft-mtp')
-    && mtpArgs.includes('--spec-draft-ngl 0'), '使用者挑選 MTP 輔助檔');
+    && mtpArgs.includes('--spec-draft-ngl 0'), '挑選 MTP 輔助檔帶入');
   const builtinArgs = MM.buildLlamaArgs(path.join(auxDir,'m-MTP-Q4_K_M.gguf'),8080,false,{device:'cpu'},false).join(' ');
   ok(!builtinArgs.includes('draft-mtp'), '停用加速不帶 MTP');
   fs.writeFileSync(path.join(auxDir,'m-MTP-Q4_K_M.gguf'),'x');
   const emptyDir = fs.mkdtempSync(path.join(require('os').tmpdir(),'aux2-'));
   fs.writeFileSync(path.join(emptyDir,'m-MTP-Q4_K_M.gguf'),'x');
   ok(!MM.buildLlamaArgs(path.join(emptyDir,'m-MTP-Q4_K_M.gguf'),8080,null,{device:'cpu'}).join(' ')
-    .includes('--spec-type draft-mtp'), '內建 MTP 未挑選不自動啟用');
+    .includes('--spec-type draft-mtp'), '內建 MTP 未挑選不啟用');
   ok(MM.buildLlamaArgs(path.join(emptyDir,'m-MTP-Q4_K_M.gguf'),8080,null,{device:'cpu'},'__builtin__').join(' ')
-    .includes('--spec-type draft-mtp'), '使用者挑選內建 MTP 啟用');
+    .includes('--spec-type draft-mtp'), '內建 MTP 挑選後啟用');
   const mmr = fs.readFileSync(path.join(__dirname, '../src/renderer/model-manager.js'), 'utf8');
   ok(mmr.includes('data-stop-model') && mmr.includes('運行中・埠') && mmr.includes('切換啟動'), '模型清單停止/狀態/切換');
   console.log('v12.2 llama engine: ' + passed + ' passed');

@@ -51,10 +51,12 @@ ipcMain.handle('ocr-recognize', async () => ({ text: '', words: [] }));
 let llmCallNo = 0;
 let hangResolve = null, cancelCalls = 0;
 const HANG_FLAG = path.join(ROOT, '.tmp', 'hang-llm');
+const FAIL_FLAG = path.join(ROOT, '.tmp', 'fail-llm');
+let failCallNo = 0;
 ipcMain.handle('llm-chat-cancel', async () => {
   cancelCalls++;
-  if (hangResolve) { const r = hangResolve; hangResolve = null;
-    r({ text: '', backend: 'js', aborted: true }); }
+  /* #138 審查：模擬後端無輸出阻塞、取消通知後仍不回來；
+     前端必須自己結束等待（race 中止），不能等後端。 */
   return true;
 });
 ipcMain.handle('llm-chat', async (_e, req) => {
@@ -62,6 +64,18 @@ ipcMain.handle('llm-chat', async (_e, req) => {
   llmCallNo++;
   if (fs.existsSync(HANG_FLAG))
     return new Promise(res => { hangResolve = res; });
+  if (fs.existsSync(FAIL_FLAG)) {
+    /* #138 審查：第一次只翻好 1 段（漏段重送），重送時傳輸錯誤；
+       已翻好的 1 段必須保留在預覽，不能跟著錯誤消失。 */
+    failCallNo++;
+    if (failCallNo === 1) {
+      const user = req.messages[req.messages.length - 1].content;
+      const m = [...user.matchAll(/\[(p\d+b\d+)\]\n([^\n]+)/g)][0];
+      return { text: JSON.stringify({ translations: [
+        { id: m[1], text: '安全指南' }] }), backend: 'js' };
+    }
+    throw new Error('連不上模型服務（模擬傳輸錯誤）');
+  }
   if (llmCallNo === 1)
     return { text: '好的，這是翻譯結果，希望對您有幫助！', backend: 'js' };
   const user = req.messages[req.messages.length - 1].content;
@@ -121,10 +135,13 @@ app.whenReady().then(async () => {
        [...document.querySelectorAll('.ai-tr-text')].some(t=>t.value==='安全指南')`));
     check('模型收到台灣用語指示', llmCalls.length > 0 &&
       llmCalls[0].messages[0].content.includes('台灣'));
-    check('#138 翻譯請求低思考強度+串流+輸出上限', llmCalls.length > 0 &&
-      llmCalls[0].config.llmReasoningEffort === 'low' &&
+    /* 本測試引擎為 ollama：本機 llama 專屬參數不得外送
+       （雲端 API 同理，見 model-progress-test）；串流仍開啟。 */
+    check('#138 非 llama 引擎不送低思考/輸出上限、串流開啟',
+      llmCalls.length > 0 &&
+      llmCalls[0].config.llmReasoningEffort === '' &&
       llmCalls[0].config.llmStream === true &&
-      llmCalls[0].config.llmMaxTokens > 0,
+      llmCalls[0].config.llmMaxTokens === 0,
       JSON.stringify(llmCalls[0] && llmCalls[0].config));
     // #74：套用前停在第 2 頁+捲動位置，套用後不得亂跳頁
     await ev(`window.AppBridge.actions.next()`);
@@ -225,6 +242,22 @@ app.whenReady().then(async () => {
     check('#138 取消有通知後端 llm-chat-cancel', cancelCalls > 0,
       'cancelCalls=' + cancelCalls);
     fs.rmSync(HANG_FLAG, { force: true });
+    if (hangResolve) { const r = hangResolve; hangResolve = null;
+      r({ text: '', backend: 'js', aborted: true }); }
+    // #138 審查：傳輸錯誤保留已翻段落
+    fs.writeFileSync(FAIL_FLAG, '1'); failCallNo = 0;
+    await ev(`(async()=>{const f=await window.api.readFilePath(${JSON.stringify(FIXTURE)});
+      await window.AppBridge.openDocument(f.name,f.bytes,f.path,false);})()`);
+    await sleep(500);
+    await ev(`document.querySelector('#ai-tr-scope').value='doc';
+      document.querySelector('#ai-tr-plan').click()`);
+    check('#138 傳輸錯誤保留已翻 1 段預覽', await waitFor(
+      `document.querySelectorAll('.ai-tr-pick').length===1 &&
+       document.querySelector('#ai-tr-status').textContent.includes('保留在預覽')`),
+      await ev(`document.querySelector('#ai-tr-status').textContent`));
+    check('#138 保留段譯文正確', await ev(
+      `document.querySelector('.ai-tr-text').value==='安全指南'`));
+    fs.rmSync(FAIL_FLAG, { force: true });
     // wang：翻譯整份按鈕直接執行整份翻譯取代（不只預覽）
     await ev(`(async()=>{const f=await window.api.readFilePath(${JSON.stringify(FIXTURE)});
       await window.AppBridge.openDocument(f.name,f.bytes,f.path,false);})()`);

@@ -365,43 +365,188 @@ pub fn sibling_aux(model_path: &str, needle: &str) -> Option<PathBuf> {
     cands.sort_by(|a,b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     cands.into_iter().next().map(|x| x.2)
 }
+/// 加速輔助檔家族鍵（與 JS model-manager.js familyKey 同規格）：
+/// 去掉輔助檔標記與量化標籤後的主模型家族/版本名。
+/// 例：Muse-Glimmer-1.5-30B-UD-IQ2_XXS 與
+/// dflash-Muse-Glimmer-1.5-30B-Q4_K_M 同鍵 muse-glimmer-1.5-30b。
+pub fn aux_family_key(name: &str) -> String {
+    let base = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(name)
+        .to_lowercase();
+    let base = base.strip_suffix(".gguf").unwrap_or(&base);
+    let segs: Vec<&str> = base.split(['-', '_']).filter(|x| !x.is_empty()).collect();
+    let is_quant = |seg: &str| -> bool {
+        if ["bf16", "f16", "f32", "nvfp4"].contains(&seg) {
+            return true;
+        }
+        let mut chars = seg.chars();
+        match chars.next() {
+            Some('q') => {
+                let rest: String = chars.collect();
+                !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
+            }
+            Some('i') => {
+                // iq2 / iq3 / iq4
+                let rest: String = chars.collect();
+                rest.len() >= 2
+                    && rest.starts_with('q')
+                    && rest[1..].chars().all(|c| c.is_ascii_digit())
+            }
+            _ => false,
+        }
+    };
+    let mut kept: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < segs.len() {
+        let seg = segs[i];
+        let is_aux_marker = seg == "mtp"
+            || seg == "mmproj"
+            || seg == "draft"
+            || (seg.starts_with("dflash")
+                && seg[6..].chars().all(|c| c.is_ascii_digit()));
+        if is_aux_marker {
+            i += 1;
+            continue;
+        }
+        if seg == "ud" && i + 1 < segs.len() && is_quant(segs[i + 1]) {
+            i += 1;
+            continue;
+        }
+        if is_quant(seg) {
+            // 量化後綴段一併去掉：Q4_K_M 的 k/m、IQ2_XXS 的 xxs、Q8_0 的 0
+            i += 1;
+            while i < segs.len()
+                && (["k", "m", "s", "l", "xxs", "xs", "0"].contains(&segs[i])
+                    || segs[i].chars().all(|c| c.is_ascii_digit()))
+            {
+                i += 1;
+            }
+            continue;
+        }
+        kept.push(seg);
+        i += 1;
+    }
+    kept.join("-")
+}
+
+/// 加速輔助檔是否適用於主模型（同家族/版本、檔案不太小）。
+/// 與 JS auxApplicable 同規格；size 為 None（檔案不存在/未知）時不以大小判斷。
+pub fn aux_applicable(aux_name: &str, main_name: &str, size: Option<u64>) -> Result<(), String> {
+    const AUX_MIN_BYTES: u64 = 50 * 1024 * 1024;
+    if is_aux_model_name(main_name) {
+        return Err("主模型本身是輔助檔".to_string());
+    }
+    if let Some(sz) = size {
+        if sz > 0 && sz < AUX_MIN_BYTES {
+            return Err("加速輔助檔太小，疑似殘檔或不適用".to_string());
+        }
+    }
+    let mk = aux_family_key(main_name);
+    let ak = aux_family_key(aux_name);
+    // 包含判斷加長度下限，避免家族鍵太短（如 "m"）誤配異家族加速檔
+    let contains_ok = mk.len().min(ak.len()) >= 4
+        && (ak.contains(&mk) || mk.contains(&ak));
+    if mk.is_empty() || ak.is_empty() || !(ak == mk || contains_ok) {
+        return Err(format!(
+            "加速檔與主模型家族/版本不對應（{} ≠ {}）",
+            ak, mk
+        ));
+    }
+    Ok(())
+}
+
 /// 輔助檔啟動參數（mmproj + dflash 推測解碼加速）。
-pub fn aux_llama_args(model_path: &str, no_mmproj: bool, no_dflash: bool, gpu: bool)
-    -> (Vec<String>, String, String) {
+/// #168/#138：視覺/加速模型由使用者自行挑選，不自動配對——未挑選
+/// （None/空字串）就不帶入。舊版 Rust 忽略前端挑選、自動配同資料夾
+/// 任一 dflash（wang 情境：主模型 UD-IQ2_XXS 被自動配上不相容加速檔
+/// 載入失敗），與 JS 版行為不一致，現改為同規格。挑選了但與主模型
+/// 家族不對應/太小的加速檔直接略過並回傳說明，不讓它弄壞啟動；
+/// 挑選且適用但載入仍失敗時，由 start_llama 退回不用加速重啟。
+/// 回傳 (args, mmproj 名, draft 名, 說明)。
+pub fn aux_llama_args(
+    model_path: &str,
+    mmproj_choice: Option<&str>,
+    draft_choice: Option<&str>,
+    no_mmproj: bool,
+    no_dflash: bool,
+    gpu: bool,
+) -> (Vec<String>, String, String, Vec<String>) {
     let mut args = Vec::new();
     let mut mm_name = String::new();
     let mut draft_name = String::new();
+    let mut notes: Vec<String> = Vec::new();
+    let main_name = Path::new(model_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if is_aux_model_name(&main_name) {
+        return (args, mm_name, draft_name, notes);
+    }
     if !no_mmproj {
-        if let Some(mm) = sibling_aux(model_path, "mmproj") {
-            mm_name = mm.file_name().unwrap_or_default().to_string_lossy().to_string();
-            args.push("--mmproj".to_string());
-            args.push(mm.to_string_lossy().to_string());
+        if let Some(mm) = mmproj_choice.map(str::trim).filter(|x| !x.is_empty()) {
+            let name = Path::new(mm)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if name.to_lowercase().contains("mmproj") && name.to_lowercase().ends_with(".gguf") {
+                mm_name = name;
+                args.push("--mmproj".to_string());
+                args.push(mm.to_string());
+            } else {
+                notes.push(format!(
+                    "已略過挑選的視覺檔（不是 mmproj GGUF）：{}",
+                    name
+                ));
+            }
         }
     }
     if !no_dflash {
-        let draft = sibling_aux(model_path, "dflash")
-            .map(|d| (d, "draft-dflash"))
-            .or_else(|| sibling_aux(model_path, "mtp").map(|d| (d, "draft-mtp")));
-        if let Some((d, spec)) = draft {
-            draft_name = d.file_name().unwrap_or_default().to_string_lossy().to_string();
-            args.push("--model-draft".to_string());
-            args.push(d.to_string_lossy().to_string());
-            args.push("--spec-type".to_string());
-            args.push(spec.to_string());
-            args.push("--spec-draft-n-max".to_string());
-            args.push("15".to_string());
-            args.push("--spec-draft-ngl".to_string());
-            args.push(if gpu { "999".to_string() } else { "0".to_string() });
-        } else if has_builtin_mtp(model_path) {
-            // 內建 MTP head：不需輔助檔，啟動自動啟用推測解碼
-            draft_name = "內建 MTP".to_string();
-            args.push("--spec-type".to_string());
-            args.push("draft-mtp".to_string());
-            args.push("--spec-draft-n-max".to_string());
-            args.push("15".to_string());
+        match draft_choice.map(str::trim).filter(|x| !x.is_empty()) {
+            Some("__builtin__") => {
+                if has_builtin_mtp(&main_name) {
+                    draft_name = "內建 MTP".to_string();
+                    args.push("--spec-type".to_string());
+                    args.push("draft-mtp".to_string());
+                    args.push("--spec-draft-n-max".to_string());
+                    args.push("15".to_string());
+                }
+            }
+            Some(draft) => {
+                let name = Path::new(draft)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let is_dflash = name.to_lowercase().contains("dflash");
+                let is_mtp = is_mtp_aux_name(&name);
+                let size = std::fs::metadata(draft).map(|m| m.len()).ok();
+                if (!is_dflash && !is_mtp) || !name.to_lowercase().ends_with(".gguf") {
+                    notes.push(format!(
+                        "已略過挑選的加速檔（不是 dflash/mtp GGUF）：{}",
+                        name
+                    ));
+                } else if let Err(reason) = aux_applicable(&name, &main_name, size) {
+                    notes.push(format!(
+                        "已略過不適用的加速檔 {}（{}），改為不用加速啟動",
+                        name, reason
+                    ));
+                } else {
+                    draft_name = name;
+                    args.push("--model-draft".to_string());
+                    args.push(draft.to_string());
+                    args.push("--spec-type".to_string());
+                    args.push(if is_mtp { "draft-mtp" } else { "draft-dflash" }.to_string());
+                    args.push("--spec-draft-n-max".to_string());
+                    args.push("15".to_string());
+                    args.push("--spec-draft-ngl".to_string());
+                    args.push(if gpu { "999".to_string() } else { "0".to_string() });
+                }
+            }
+            None => {}
         }
     }
-    (args, mm_name, draft_name)
+    (args, mm_name, draft_name, notes)
 }
 
 /// 推薦清單（與 JS 版 RECOMMENDED 同步；大小為約略值，
@@ -1866,9 +2011,41 @@ pub fn start_inference(
     }
 }
 
-/// 自動修復退回：mmproj 載入失敗 -> 純文字模式重試；
-/// 自動裝置模式下 GPU/Vulkan 啟動失敗 -> CPU 重試。
-/// 使用者明確選 GPU 時不擅自退回，誠實報錯。
+/// llama 啟動失敗（結構化）：退回判斷只看「這次啟動參數有沒有帶
+/// --model-draft/draft-mtp/--mmproj」＋「程序結束或啟動逾時」，
+/// 不看 llama-server 輸出文字——無輸出崩潰（stderr 為空）或無輸出
+/// 逾時時，錯誤訊息不含任何英文關鍵字，靠關鍵字判斷會漏退回（#138）。
+struct LlamaStartError {
+    message: String,
+    used_draft: bool,
+    used_mmproj: bool,
+    exited_or_timed_out: bool,
+}
+impl From<&str> for LlamaStartError {
+    fn from(message: &str) -> Self { LlamaStartError::from(message.to_string()) }
+}
+impl From<String> for LlamaStartError {
+    fn from(message: String) -> Self {
+        LlamaStartError { message, used_draft: false, used_mmproj: false,
+            exited_or_timed_out: false }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum AuxFallback { Draft, Mmproj }
+/// 帶了加速/視覺檔且程序結束或逾時 -> 退回不用該輔助檔重試一次
+/// （先加速、後視覺；已退回過的不重複，避免無限重試）。
+/// spawn 失敗/缺檔/參數錯誤等非結束/逾時失敗不退回（拿掉輔助檔也沒用）。
+fn aux_fallback_for(e: &LlamaStartError, no_dflash: bool, no_mmproj: bool)
+    -> Option<AuxFallback> {
+    if !e.exited_or_timed_out { return None; }
+    if e.used_draft && !no_dflash { return Some(AuxFallback::Draft); }
+    if e.used_mmproj && !no_mmproj { return Some(AuxFallback::Mmproj); }
+    None
+}
+
+/// 自動修復退回：加速/視覺檔帶入後啟動失敗（結束或逾時，含無輸出）
+/// -> 不用加速/純文字重試；自動裝置模式下 GPU/Vulkan 啟動失敗
+/// -> CPU 重試。使用者明確選 GPU 時不擅自退回，誠實報錯。
 fn start_llama(opts: &Value) -> Result<Value, String> {
     let mut cur = opts.clone();
     let mut notes: Vec<String> = Vec::new();
@@ -1894,33 +2071,28 @@ fn start_llama(opts: &Value) -> Result<Value, String> {
                 return Ok(r);
             }
             Err(e) => {
-                let head = e.split("【錯誤詳情】").next().unwrap_or("");
-                let lower = head.to_lowercase();
-                if !no_dflash
-                    && (e.contains("--model-draft") || e.contains("draft-mtp"))
-                    && (lower.contains("dflash") || lower.contains("mtp") || lower.contains("spec")
-                        || lower.contains("draft"))
-                {
-                    notes.push("DFlash/MTP 加速輔助檔載入失敗，已自動改為不用加速啟動（主模型正常使用，請確認 dflash 與主模型版本對應）".to_string());
-                    no_dflash = true;
-                    cur["noDflash"] = json!(true);
-                    continue;
+                match aux_fallback_for(&e, no_dflash, no_mmproj) {
+                    Some(AuxFallback::Draft) => {
+                        notes.push("DFlash/MTP 加速輔助檔載入失敗，已自動改為不用加速啟動（主模型正常使用，請確認 dflash 與主模型版本對應）".to_string());
+                        no_dflash = true;
+                        cur["noDflash"] = json!(true);
+                        continue;
+                    }
+                    Some(AuxFallback::Mmproj) => {
+                        notes.push("視覺 mmproj 載入失敗，已自動改以純文字模式啟動（視覺功能不可用，請補下載相容的 mmproj）".to_string());
+                        no_mmproj = true;
+                        cur["noMmproj"] = json!(true);
+                        continue;
+                    }
+                    None => {}
                 }
-                if !no_mmproj
-                    && e.contains("--mmproj")
-                    && head.to_lowercase().contains("mmproj")
-                {
-                    notes.push("視覺 mmproj 載入失敗，已自動改以純文字模式啟動（視覺功能不可用，請補下載相容的 mmproj）".to_string());
-                    no_mmproj = true;
-                    cur["noMmproj"] = json!(true);
-                    continue;
-                }
+                let msg = e.message;
                 let mode = get_str(&cur, "deviceMode");
                 if (mode.is_empty() || mode == "auto")
                     && !force_cpu
-                    && e.contains("執行裝置：GPU")
+                    && msg.contains("執行裝置：GPU")
                 {
-                    let first = e.split('。').next().unwrap_or("").to_string();
+                    let first = msg.split('。').next().unwrap_or("").to_string();
                     notes.push(format!(
                         "GPU（Vulkan）啟動失敗，已自動改用 CPU 啟動（原錯誤：{}）",
                         first
@@ -1930,16 +2102,16 @@ fn start_llama(opts: &Value) -> Result<Value, String> {
                     continue;
                 }
                 if !notes.is_empty() {
-                    return Err(format!("{}（已嘗試自動退回：{}）", e, notes.join("；")));
+                    return Err(format!("{}（已嘗試自動退回：{}）", msg, notes.join("；")));
                 }
-                return Err(e);
+                return Err(msg);
             }
         }
     }
     Err("llama-server 啟動失敗（自動退回重試後仍失敗）。".to_string())
 }
 
-fn start_llama_once(opts: &Value) -> Result<Value, String> {
+fn start_llama_once(opts: &Value) -> Result<Value, LlamaStartError> {
     // port 省略/0/"auto" = 自動選空閒埠；給定 port 被佔用自動改埠
     // （strictPort=true 才報錯）。實際埠回在 status.port / llmPrefs。
     let requested_port: Option<u64> = match opts.get("port") {
@@ -1955,7 +2127,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
         return Err(format!(
             "找不到模型檔：{}，請先下載模型。",
             if model_path.is_empty() { "（未指定）" } else { &model_path }
-        ));
+        ).into());
     }
     let gpus = detect_gpus();
     let (device, gpu_index, gpu_layers, gpu_name, device_note) =
@@ -2004,7 +2176,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
         } else {
             return Err(format!(
                 "已選 GPU 執行（{}），但目前的 llama-server 是 CPU 版（無 Vulkan/CUDA 後端）。GPU 版已內建於本程式，請清除進階設定自選的舊路徑後再啟動，或把執行裝置改為 CPU。【錯誤詳情】執行裝置：GPU（{}）。",
-                gpu_name, gpu_name));
+                gpu_name, gpu_name).into());
         }
     }
     // 啟動前檔案齊全性自我檢查（Windows exe 才檢查 DLL 清單；
@@ -2026,7 +2198,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
                     } else {
                         "CPU".to_string()
                     }
-                ));
+                ).into());
             }
         }
     }
@@ -2051,7 +2223,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
                 return Err(format!(
                     "port {} 已有其他服務在跑，請先關閉它，或換一個 port 再啟動。",
                     port
-                ));
+                ).into());
             }
             port = find_free_port(None, false)?;
             continue;
@@ -2061,10 +2233,23 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
         extra2.extend(device_args(&device, gpu_index, gpu_layers));
         let no_mmproj = opts.get("noMmproj").and_then(|v| v.as_bool()).unwrap_or(false);
         let no_dflash = opts.get("noDflash").and_then(|v| v.as_bool()).unwrap_or(false);
-        let (aux_args, aux_mmproj, aux_dflash) =
-            aux_llama_args(&model_path, no_mmproj, no_dflash, device == "gpu");
+        // #168/#138 使用者自行挑選的視覺/加速檔（前端 auxChoice）；
+        // 未挑選不自動配對，不適用者略過並在 deviceNote 明說。
+        let mmproj_choice = get_str(opts, "mmprojPath");
+        let draft_choice = get_str(opts, "draftPath");
+        let (aux_args, aux_mmproj, aux_dflash, aux_notes) = aux_llama_args(
+            &model_path,
+            Some(&mmproj_choice),
+            Some(&draft_choice),
+            no_mmproj,
+            no_dflash,
+            device == "gpu",
+        );
         extra2.extend(aux_args);
         let args = build_llama_args(&model_path, port, &extra2);
+        // 退回判斷依據：這次參數實際帶了什麼（不看輸出文字）
+        let used_draft = args.iter().any(|a| a == "--model-draft" || a == "draft-mtp");
+        let used_mmproj = args.iter().any(|a| a == "--mmproj");
         let err_context = format!(
             "llama-server：{}；模型：{}；啟動參數：{}；工作目錄：{}；執行裝置：{}",
             server_path,
@@ -2176,11 +2361,13 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
                 bundled,
                 device: device.clone(), gpu_index, gpu_layers,
                 gpu_name: gpu_name.clone(),
-                device_note: format!("{}{}{}", device_note,
+                device_note: format!("{}{}{}{}", device_note,
                     if aux_mmproj.is_empty() { String::new() }
                     else { format!("；輔助檔・視覺 mmproj 已配對（{}）", aux_mmproj) },
                     if aux_dflash.is_empty() { String::new() }
-                    else { format!("；輔助檔・DFlash/MTP 加速已配對（{}）", aux_dflash) }),
+                    else { format!("；輔助檔・DFlash/MTP 加速已配對（{}）", aux_dflash) },
+                    if aux_notes.is_empty() { String::new() }
+                    else { format!("；{}", aux_notes.join("；")) }),
                 mmproj: aux_mmproj.clone(), dflash: aux_dflash.clone(),
                 pid: Some(pid),
                 started_at: now_string(),
@@ -2240,15 +2427,17 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
                     port = find_free_port(None, false)?;
                     continue;
                 }
-                return Err(last_error);
+                return Err(LlamaStartError { message: last_error, used_draft,
+                    used_mmproj, exited_or_timed_out: true });
             }
             None => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!(
-                    "llama-server 啟動逾時（模型載入太久或記憶體不足）。輸出（末段）：{}。【錯誤詳情】{}。",
-                    tail_disp, err_context
-                ));
+                return Err(LlamaStartError {
+                    message: format!(
+                        "llama-server 啟動逾時（模型載入太久或記憶體不足）。輸出（末段）：{}。【錯誤詳情】{}。",
+                        tail_disp, err_context),
+                    used_draft, used_mmproj, exited_or_timed_out: true });
             }
         }
     }
@@ -2256,7 +2445,7 @@ fn start_llama_once(opts: &Value) -> Result<Value, String> {
         "llama-server 啟動失敗（找不到可用 port）。".to_string()
     } else {
         last_error
-    })
+    }.into())
 }
 
 fn start_ollama(
@@ -2878,36 +3067,77 @@ mod tests {
             build_llama_args("C:\\models\\m.gguf", 18080, &[]),
             vec!["--model", "C:\\models\\m.gguf", "--host", "127.0.0.1", "--port", "18080"]
         );
-        // 輔助檔自動配對：mmproj + dflash（同量化優先）
+        // #168/#138 輔助檔使用者自行挑選，不自動配對（Rust 與 JS 同規格）
         let aux_dir = std::env::temp_dir().join(format!("aux-pair-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&aux_dir);
         std::fs::create_dir_all(&aux_dir).unwrap();
-        for n in ["m-Q4_K_M.gguf","mmproj-m-Q4_K_M.gguf","dflash-m-Q8_0.gguf",
-                  "dflash-m-Q4_K_M.gguf","mtp-m-Q4_K_M.gguf"] {
-            std::fs::write(aux_dir.join(n), b"x").unwrap();
+        let write_big = |name: &str| {
+            let f = std::fs::File::create(aux_dir.join(name)).unwrap();
+            f.set_len(60 * 1024 * 1024).unwrap();
+        };
+        for n in ["m-Q4_K_M.gguf", "mmproj-m-Q4_K_M.gguf",
+                  "dflash-m-Q4_K_M.gguf", "mtp-m-Q4_K_M.gguf",
+                  "dflash-gemma4-E2B-Q4_K_M.gguf"] {
+            write_big(n);
         }
         let main = aux_dir.join("m-Q4_K_M.gguf").to_string_lossy().to_string();
-        let (args, mm, draft) = aux_llama_args(&main, false, false, true);
+        // 未挑選：同資料夾有輔助檔也不帶入
+        let (args, mm, draft, _) = aux_llama_args(&main, None, None, false, false, true);
+        assert!(mm.is_empty() && draft.is_empty() && args.is_empty(),
+            "未挑選不自動配對: {:?}", args);
+        // 挑選適用者才帶入
+        let mm_path = aux_dir.join("mmproj-m-Q4_K_M.gguf").to_string_lossy().to_string();
+        let draft_path = aux_dir.join("dflash-m-Q4_K_M.gguf").to_string_lossy().to_string();
+        let (args, mm, draft, _) = aux_llama_args(
+            &main, Some(&mm_path), Some(&draft_path), false, false, true);
         assert_eq!(mm, "mmproj-m-Q4_K_M.gguf");
         assert_eq!(draft, "dflash-m-Q4_K_M.gguf");
         let joined = args.join(" ");
         assert!(joined.contains("--mmproj") && joined.contains("--model-draft")
             && joined.contains("--spec-type draft-dflash")
             && joined.contains("--spec-draft-ngl 999"), "{}", joined);
-        std::fs::remove_file(aux_dir.join("dflash-m-Q4_K_M.gguf")).unwrap();
-        std::fs::remove_file(aux_dir.join("dflash-m-Q8_0.gguf")).unwrap();
-        let (args2, _, draft2) = aux_llama_args(&main, false, false, false);
-        assert_eq!(draft2, "mtp-m-Q4_K_M.gguf");
-        assert!(args2.join(" ").contains("--spec-type draft-mtp"));
+        // 挑選異家族加速檔：略過並說明，不弄壞啟動
+        let bad_path = aux_dir.join("dflash-gemma4-E2B-Q4_K_M.gguf")
+            .to_string_lossy().to_string();
+        let (args2, _, draft2, notes2) = aux_llama_args(
+            &main, None, Some(&bad_path), false, false, false);
+        assert!(draft2.is_empty() && !args2.join(" ").contains("--model-draft"));
+        assert!(notes2.join(" ").contains("已略過不適用的加速檔"), "{:?}", notes2);
+        // wang 情境：主模型 UD-IQ2_XXS，未挑選不自動配 dflash；
+        // 同家族 dflash（量化不同）挑選後可帶入，載入失敗由退回機制停用
+        assert_eq!(aux_family_key("Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf"),
+            "muse-glimmer-1.5-30b");
+        assert_eq!(aux_family_key("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"),
+            "muse-glimmer-1.5-30b");
+        write_big("Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf");
+        write_big("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf");
+        let wang_main = aux_dir.join("Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf")
+            .to_string_lossy().to_string();
+        let (args_w, _, draft_w, _) =
+            aux_llama_args(&wang_main, None, None, false, false, true);
+        assert!(draft_w.is_empty() && args_w.is_empty(),
+            "wang 情境未挑選不得自動配加速檔: {:?}", args_w);
+        let wang_draft = aux_dir.join("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf")
+            .to_string_lossy().to_string();
+        let (_, _, draft_w2, _) = aux_llama_args(
+            &wang_main, None, Some(&wang_draft), false, false, true);
+        assert_eq!(draft_w2, "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf");
+        // no_dflash（載入失敗退回）覆蓋挑選
+        let (args_w3, _, draft_w3, _) = aux_llama_args(
+            &wang_main, None, Some(&wang_draft), false, true, true);
+        assert!(draft_w3.is_empty() && args_w3.is_empty());
         assert!(is_aux_model_name("mtp-m-Q4_K_M.gguf"));
         assert!(!is_aux_model_name("m-MTP-Q4_K_M.gguf") && has_builtin_mtp("m-MTP-Q4_K_M.gguf"));
         let builtin = aux_dir.join("m-MTP-Q4_K_M.gguf");
         std::fs::write(&builtin, b"x").unwrap();
-        std::fs::remove_file(aux_dir.join("mtp-m-Q4_K_M.gguf")).unwrap();
-        let (args3, _, draft3) = aux_llama_args(
-            builtin.to_str().unwrap(), true, false, false);
-        assert_eq!(draft3, "內建 MTP");
-        assert!(args3.join(" ").contains("--spec-type draft-mtp"));
+        // 內建 MTP 也要使用者挑選才啟用
+        let (args3, _, draft3, _) = aux_llama_args(
+            builtin.to_str().unwrap(), None, None, false, false, false);
+        assert!(draft3.is_empty() && args3.is_empty(), "內建 MTP 未挑選不啟用");
+        let (args4, _, draft4, _) = aux_llama_args(
+            builtin.to_str().unwrap(), None, Some("__builtin__"), false, false, false);
+        assert_eq!(draft4, "內建 MTP");
+        assert!(args4.join(" ").contains("--spec-type draft-mtp"));
         let _ = std::fs::remove_dir_all(&aux_dir);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2977,8 +3207,11 @@ mod tests {
         let bundled_dir = dir.join("bundled");
         std::fs::create_dir_all(&bundled_dir).unwrap();
         let script = r#"#!/usr/bin/env python3
-import sys, json
+import sys, json, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+# #138 無輸出退回情境：帶加速檔直接無輸出結束；帶視覺檔無輸出卡住（逾時）
+if '--model-draft' in sys.argv: sys.exit(1)
+if '--mmproj' in sys.argv: time.sleep(30)
 port = int(sys.argv[sys.argv.index('--port') + 1])
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -3025,7 +3258,64 @@ HTTPServer(('127.0.0.1', port), H).serve_forever()
         // 停止後埠釋放
         assert!(TcpListener::bind(("127.0.0.1", port as u16)).is_ok());
         drop(blocker);
+        // #138 無輸出退回（真路徑）：帶 --model-draft 無輸出結束 ->
+        // 退回不用加速；仍帶 --mmproj 無輸出卡住逾時 -> 退回純文字；
+        // 第三次無輔助檔正常啟動。舊版靠英文關鍵字判斷，兩次都漏退回。
+        let draft_path = dir.join("dflash-mock-Q4_K_M.gguf");
+        std::fs::File::create(&draft_path).unwrap()
+            .set_len(60 * 1024 * 1024).unwrap();
+        let mmproj_path = dir.join("mmproj-mock-f16.gguf");
+        std::fs::write(&mmproj_path, b"mmproj-mock").unwrap();
+        let started2 = start_inference(
+            &json!({
+                "kind": "llama", "deviceMode": "cpu",
+                "modelPath": model_path.to_string_lossy(),
+                "bundledDir": bundled_dir.to_string_lossy(),
+                "dir": dir.join("models").to_string_lossy(),
+                "draftPath": draft_path.to_string_lossy(),
+                "mmprojPath": mmproj_path.to_string_lossy(),
+                "port": 0, "pollMs": 50, "healthTimeoutMs": 2500
+            }),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(started2["running"], true);
+        assert_eq!(started2["mmproj"], "");
+        assert_eq!(started2["dflash"], "");
+        let notes = started2["fallbackNotes"].as_array().unwrap();
+        assert_eq!(notes.len(), 2, "{:?}", started2);
+        assert!(notes[0].as_str().unwrap().contains("不用加速"), "{:?}", notes);
+        assert!(notes[1].as_str().unwrap().contains("純文字"), "{:?}", notes);
+        assert!(started2["deviceNote"].as_str().unwrap().contains("不用加速"));
+        assert_eq!(stop_inference()["stopped"], "llama");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #138 退回判斷：只看參數帶了什麼＋結束/逾時，不看輸出文字。
+    #[test]
+    fn aux_fallback_no_output_cases() {
+        let mk = |used_draft, used_mmproj, exited_or_timed_out| LlamaStartError {
+            // 無輸出錯誤訊息：不含 dflash/mmproj/load 等任何英文關鍵字
+            message: "llama-server 已結束。llama-server 沒有輸出任何訊息（stderr 為空）"
+                .to_string(),
+            used_draft, used_mmproj, exited_or_timed_out,
+        };
+        // 加速檔無輸出結束 / 視覺檔無輸出逾時（同一 exited_or_timed_out 標記）
+        assert_eq!(aux_fallback_for(&mk(true, false, true), false, false),
+            Some(AuxFallback::Draft));
+        assert_eq!(aux_fallback_for(&mk(false, true, true), false, false),
+            Some(AuxFallback::Mmproj));
+        // 兩者都帶：先退加速，下一輪（no_dflash）再退視覺
+        assert_eq!(aux_fallback_for(&mk(true, true, true), false, false),
+            Some(AuxFallback::Draft));
+        assert_eq!(aux_fallback_for(&mk(false, true, true), true, false),
+            Some(AuxFallback::Mmproj));
+        // 已退回過不重複；沒帶輔助檔不退回
+        assert_eq!(aux_fallback_for(&mk(true, false, true), true, false), None);
+        assert_eq!(aux_fallback_for(&mk(false, true, true), false, true), None);
+        assert_eq!(aux_fallback_for(&mk(false, false, true), false, false), None);
+        // spawn 失敗/缺檔等非結束/逾時：不退回（拿掉輔助檔也沒用）
+        assert_eq!(aux_fallback_for(&mk(true, true, false), false, false), None);
     }
 
     #[test]

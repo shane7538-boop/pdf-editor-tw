@@ -113,7 +113,11 @@
   }
   function buildChatBody(cfg, messages, stream) {
     var body = { model: modelName(cfg), messages: messages, stream: !!stream };
-    if (cfg.maxTokens > 0 && cfg.engine !== 'ollama')
+    /* #138 審查：max_tokens 也只送內建 llama.cpp。雲端 API 規格不一
+       （部分新模型拒收 max_tokens、改用 max_completion_tokens，
+       推理模型還會把思考 token 算進上限而截斷/回空），原本能用的
+       雲端模型不能因本機防卡死參數被弄壞；雲端維持不送、由服務商預設。 */
+    if (cfg.maxTokens > 0 && cfg.engine === 'llama')
       body.max_tokens = cfg.maxTokens;
     /* #138 只對內建 llama.cpp 送思考強度（雲端 API 參數規格不一，
        不亂送）：reasoning_effort 給支援該欄位的 template，

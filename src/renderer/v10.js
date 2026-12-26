@@ -451,16 +451,23 @@ async function chatFn(cfg, messages, opts) {
     if (opts.signal && opts.signal.aborted) return;
     opts.onDelta(delta);
   });
+  /* #138 審查：無輸出時取消要真停。後端（尤其 Rust 阻塞式讀取）
+     在收到下一個位元組前可能還沒回來，只通知後端取消會讓介面
+     一直等到逾時；這裡同時 race 中止訊號，按取消立即結束等待，
+     並通知後端關閉連線（後端回來的遲到結果直接丟棄）。 */
+  let rejectAborted = null;
+  const abortedPromise = new Promise((_, reject) => { rejectAborted = reject; });
   const onAbort = () => {
     deltaHandlers.delete(id);
     if (window.api && window.api.llmChatCancel)
       Promise.resolve(window.api.llmChatCancel(id)).catch(() => {});
+    rejectAborted(Llm.chatAbortedError());
   };
   if (opts.signal) opts.signal.addEventListener('abort', onAbort, { once: true });
   try {
     /* 設定以 llm* 欄位傳給後端正規化；金鑰只經 IPC/invoke 到本機後端，
        再由後端放進 Authorization 標頭，不進 log。 */
-    const r = await window.api.llmChat({
+    const r = await Promise.race([window.api.llmChat({
       id,
       config: {
         llmEngine: cfg.engine, llmApiBaseUrl: cfg.apiBaseUrl,
@@ -473,7 +480,7 @@ async function chatFn(cfg, messages, opts) {
         llmMaxTokens: cfg.maxTokens || 0
       },
       messages
-    });
+    }), abortedPromise]);
     if ((r && r.aborted) || (opts.signal && opts.signal.aborted))
       throw Llm.chatAbortedError();
     return { text: r.text, backend: r.backend };

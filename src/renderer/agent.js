@@ -143,9 +143,14 @@ function logTranslate(m) {
    llmChatCancel 真正中止後端請求（#28 機制）。 */
 async function llmReply(messages, opts) {
   opts = opts || {};
-  const cfg = Object.assign({}, window.V10UI.llmConfig(), {
-    reasoningEffort: 'low', stream: true,
-    maxTokens: opts.maxTokens || 4096
+  const baseCfg = window.V10UI.llmConfig();
+  /* #138 審查：低思考強度/輸出上限是本機 llama.cpp 防卡死參數，
+     只對 llama 引擎設定；雲端 API/Ollama 維持原本不送，避免
+     max_tokens 被部分雲端模型拒收或截斷原本能用的翻譯。 */
+  const cfg = Object.assign({}, baseCfg, {
+    reasoningEffort: baseCfg.engine === 'llama' ? 'low' : '',
+    stream: true,
+    maxTokens: baseCfg.engine === 'llama' ? (opts.maxTokens || 4096) : 0
   });
   const invalid = window.LlmCore.validateConfig(cfg);
   if (invalid) throw new Error(invalid);
@@ -154,8 +159,24 @@ async function llmReply(messages, opts) {
       { signal: opts.signal, onDelta: opts.onDelta });
     return (r && r.text) || '';
   }
-  const r = await window.api.llmChat({
-    id: 'agent-' + Date.now(),
+  /* 無 V10UI.chatFn 的 fallback 路徑同樣要真取消：通知後端中止
+     該 id 的請求，並 race 中止訊號，不等無輸出的請求自己回來。 */
+  const reqId = 'agent-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  let rejectAborted = null;
+  const abortedPromise = new Promise((_, reject) => { rejectAborted = reject; });
+  const onAbort = () => {
+    if (window.api && window.api.llmChatCancel)
+      Promise.resolve(window.api.llmChatCancel(reqId)).catch(() => {});
+    rejectAborted(window.LlmCore.chatAbortedError());
+  };
+  if (opts.signal) {
+    if (opts.signal.aborted) throw window.LlmCore.chatAbortedError();
+    opts.signal.addEventListener('abort', onAbort, { once: true });
+  }
+  let r;
+  try {
+    r = await Promise.race([window.api.llmChat({
+    id: reqId,
     config: {
       llmEngine: cfg.engine, llmApiBaseUrl: cfg.apiBaseUrl,
       llmApiKey: cfg.apiKey, llmApiModel: cfg.apiModel,
@@ -166,7 +187,10 @@ async function llmReply(messages, opts) {
       llmMaxTokens: cfg.maxTokens
     },
     messages
-  });
+    }), abortedPromise]);
+  } finally {
+    if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
+  }
   if (!r) throw new Error('模型沒有回應');
   if (r.aborted) throw window.LlmCore.chatAbortedError();
   return typeof r === 'string' ? r : (r.text || r.content || '');
@@ -545,6 +569,7 @@ async function makeTranslatePreview() {
   const done = [];
   const failedSegs = [];
   let totalSegs = 0, noTextPages = 0;
+  let segOrder = new Map(); // 原文順序（成功/中斷保留預覽共用）
   /* #138 心跳：串流 delta 與每秒計時都更新狀態列，模型思考/載入
      期間也看得出已等多久、收到多少字，不再無限期看似沒在動。 */
   const hb = { batchStart: 0, chars: 0, lastDeltaAt: 0, timer: null };
@@ -574,6 +599,7 @@ async function makeTranslatePreview() {
         ? '範圍內沒有可翻譯的文字層（掃描件請先 OCR，或已是中文）'
         : '範圍內沒有需要翻譯的段落（可能已是中文）');
     totalSegs = segs.length;
+    segOrder = new Map(segs.map((x, i) => [x.id, i]));
     /* 小模型容錯：先整批送，格式跑掉/漏段就自動拆小（半批→逐段）
        重送，成功的段落先收下；最後仍失敗的段落也進預覽（未勾選、
        標明原因）。#138 但傳輸層錯誤（逾時/連不上/HTTP 錯誤）不再
@@ -582,6 +608,18 @@ async function makeTranslatePreview() {
     const chunks = Core.chunkSegments(segs, 2400, 12);
     trProgress(0, segs.length);
     hb.timer = setInterval(paintHeartbeat, 1000);
+    /* #138 審查：已翻好的段落即時入袋（依 id 去重）。舊版等整批
+       跑完才收，傳輸錯誤發生在重送/拆批途中時，這批先前已翻好的
+       段落會跟著錯誤一起消失。 */
+    const doneIds = new Set();
+    const collectDone = (batch, got) => {
+      batch.forEach(seg => {
+        if (got[seg.id] && !doneIds.has(seg.id)) {
+          doneIds.add(seg.id);
+          done.push({ ...seg, translated: got[seg.id] });
+        }
+      });
+    };
     async function translateBatch(batch, depth) {
       if (trCancel || !batch.length) return;
       let got = {}, pending = batch, lastErr = null;
@@ -604,6 +642,7 @@ async function makeTranslatePreview() {
         try {
           const r = Core.parseTranslations(reply, pending.map(x => x.id));
           Object.assign(got, r.translations);
+          collectDone(batch, got); // 先收下，之後傳輸錯誤也不遺失
           pending = pending.filter(x => r.missing.includes(x.id));
           if (pending.length && attempt === 0)
             trStatus('模型漏了 ' + pending.length + ' 段，自動重送漏掉的…');
@@ -614,9 +653,7 @@ async function makeTranslatePreview() {
         }
       }
       hb.batchStart = 0;
-      batch.forEach(seg => {
-        if (got[seg.id]) done.push({ ...seg, translated: got[seg.id] });
-      });
+      collectDone(batch, got);
       trProgress(Math.min(done.length + failedSegs.length, totalSegs),
         totalSegs);
       const rest = batch.filter(seg => !got[seg.id]);
@@ -639,8 +676,7 @@ async function makeTranslatePreview() {
       if (trCancel) break;
       await translateBatch(chunk, 0);
     }
-    const order = new Map(segs.map((x, i) => [x.id, i]));
-    done.sort((a, b) => order.get(a.id) - order.get(b.id));
+    done.sort((a, b) => segOrder.get(a.id) - segOrder.get(b.id));
     failedSegs.forEach(seg => done.push(seg));
     if (docKey0 !== agentDocKey) { // 翻譯期間換文件：預覽存回原文件
       const st = agentDocStates.get(docKey0) || blankAgentState();
@@ -669,8 +705,18 @@ async function makeTranslatePreview() {
        不再整批消失或無聲重送。 */
     const aborted = trCancel ||
       (window.LlmCore && window.LlmCore.isChatAbortedError(e));
-    if (done.length && docKey0 === agentDocKey) {
-      trItems = done.concat(failedSegs);
+    /* 已翻段落依原文順序保留（含先前標記失敗的段落）；翻譯途中
+       換了文件也要存回原文件，不能只在同一文件時才保留。 */
+    const kept = done.concat(failedSegs);
+    kept.sort((a, b) => (segOrder.get(a.id) ?? 0) - (segOrder.get(b.id) ?? 0));
+    if (kept.length && docKey0 !== agentDocKey) {
+      const st = agentDocStates.get(docKey0) || blankAgentState();
+      st.trItems = kept;
+      st.trStatus = '翻譯中斷，已完成 ' + done.length +
+        ' 段保留在預覽，可先套用。';
+      agentDocStates.set(docKey0, st);
+    } else if (kept.length) {
+      trItems = kept;
       renderTrPreview();
     }
     trStatus(aborted

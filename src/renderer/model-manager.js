@@ -160,7 +160,7 @@ function modelFileNote(f) {
   if (cls.kind === 'main') {
     const rec = quant.tag === 'Q4_K_M' ? '推薦・' : '';
     return rec + '主模型' + quantText + '，可獨立下載啟動' +
-      (hasBuiltinMtp(name) ? '；內建 MTP 加速，啟動時自動啟用推測解碼' : '');
+      (hasBuiltinMtp(name) ? '；內建 MTP 加速，在下方加速模型選單挑選「內建 MTP」後啟用推測解碼' : '');
   }
   const role = cls.auxType === 'mmproj'
     ? '輔助檔・視覺 mmproj：不能單獨啟動，下載主模型時系統會標註建議下載、由你自行勾選'
@@ -989,6 +989,23 @@ function auxChoice(m) {
 function setAuxChoice(m, patch) {
   try { localStorage.setItem('auxChoice:' + m.path, JSON.stringify(Object.assign(auxChoice(m), patch))); } catch (e) {}
 }
+/* 家族鍵（與 model-manager.js familyKey 同規格）：加速檔與主模型
+   家族不對應時在選單標示，啟動時後端也會略過並說明。 */
+function auxFamilyKey(name) {
+  return String(name || '').split(/[\\/]/).pop().toLowerCase()
+    .replace(/\.gguf$/i, '')
+    .replace(/(^|[-_])(dflash\d*|mtp|mmproj|draft)(?=[-_]|$)/g, '$1')
+    .replace(/[-_](ud-)?(iq\d+(_[a-z]+)?|q\d+(_k(_[msl])?|_\d)?|bf16|f16|f32|nvfp4)(?=[-_.]|$)/gi, '')
+    .replace(/[-_]+/g, '-').replace(/^-|-$/g, '');
+}
+function auxApplicableUi(auxName, mainName, size) {
+  if (size && size < 50 * 1024 * 1024) return false;
+  const mk = auxFamilyKey(mainName), ak = auxFamilyKey(auxName);
+  if (!mk || !ak) return false;
+  if (ak === mk) return true;
+  return Math.min(mk.length, ak.length) >= 4 &&
+    (ak.includes(mk) || mk.includes(ak));
+}
 function auxOptions(m, types) {
   const dirOf = p => String(p || '').replace(/\\/g, '/').replace(/\/[^/]*$/, '');
   return localModels.filter(x => { const c = classifyModelFile(x.name);
@@ -1003,15 +1020,18 @@ function auxSelectHtml(m, i) {
   const recAccel = [recommendedAux(accelOpts, m.name, 'dflash'),
     recommendedAux(accelOpts, m.name, 'mtp')].filter(Boolean)
     .sort((a, b) => (isTinyAux(a) - isTinyAux(b)))[0] || null;
-  const opt = (list, cur, rec) => '<option value="">不使用</option>' + list.map(x =>
+  const opt = (list, cur, rec, isAccel) => '<option value="">不使用</option>' + list.map(x =>
     '<option value="' + esc(x.path) + '"' + (cur === x.path ? ' selected' : '') + '>' +
     (rec && x.path === rec.path ? '★ 建議・' : '') +
-    esc(x.name) + '（' + fmtBytes(x.size) + (isTinyAux(x) ? '，太小疑似不適用' : '') + '）</option>').join('');
+    esc(x.name) + '（' + fmtBytes(x.size) +
+    (isTinyAux(x) ? '，太小疑似不適用'
+      : isAccel && !auxApplicableUi(x.name, m.name, x.size)
+        ? '，與主模型家族不對應，啟動時會略過' : '') + '）</option>').join('');
   return '<br><label class="hint">視覺模型 <select data-aux-vision="' + i + '">' +
     opt(visionOpts, ch.mmprojPath, recVision) + '</select></label>' +
     ' <label class="hint">加速模型 <select data-aux-accel="' + i + '">' +
     (hasBuiltinMtp(m.name) ? '<option value="__builtin__"' + (ch.draftPath === '__builtin__' ? ' selected' : '') + '>內建 MTP</option>' : '') +
-    opt(accelOpts, ch.draftPath, recAccel) + '</select></label>' +
+    opt(accelOpts, ch.draftPath, recAccel, true) + '</select></label>' +
     ' <span class="hint">★ 為系統建議，自行挑選，不自動配對</span>';
 }
 function renderLocal() {
@@ -1047,7 +1067,7 @@ function renderLocal() {
     (pairedMtp(m)
       ? ' <span class="hint">＋輔助檔・MTP 加速可用（' + esc(pairedMtp(m).name) + '，自行挑選使用）</span>'
       : (hasBuiltinMtp(m.name)
-          ? ' <span class="hint">＋內建 MTP 加速（啟動自動啟用）</span>' : '')) +
+          ? ' <span class="hint">＋內建 MTP 加速（在加速模型選單挑選啟用）</span>' : '')) +
     (m.partial ? '' : auxSelectHtml(m, i)) +
     '<br><span class="hint">' +
     (m.partial

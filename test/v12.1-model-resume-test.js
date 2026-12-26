@@ -111,10 +111,11 @@ async function main() {
     ok(path.dirname(mm.path) === legacyDir, 'mmproj 實際下載與主模型同一資料夾');
     ok(MM.siblingMmproj(path.join(legacyDir, fileName)) === mm.path,
       '啟動配對 siblingMmproj 找得到同資料夾 mmproj');
+    /* #168 視覺模型使用者自行挑選：未挑選不自動帶入，挑選後帶入 */
     ok(!MM.buildLlamaArgs(path.join(legacyDir, fileName), 8080)
-      .join(' ').includes('--mmproj'), '未挑選視覺模型不自動配對');
+      .join(' ').includes('--mmproj'), '未挑選 mmproj 不自動帶入');
     ok(MM.buildLlamaArgs(path.join(legacyDir, fileName), 8080, mm.path)
-      .join(' ').includes('--mmproj ' + mm.path), '使用者挑選後啟動參數帶 --mmproj');
+      .join(' ').includes('--mmproj ' + mm.path), '挑選後啟動參數帶同資料夾 --mmproj');
     let rejected = false;
     try { MM.destDirPath(path.join(tmp, 'other_repo'), repoId, mmName); }
     catch (e) { rejected = true; }
