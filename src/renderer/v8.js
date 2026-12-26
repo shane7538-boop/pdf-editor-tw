@@ -40,6 +40,7 @@ function applyPrefs(startup) {
     }
   }
   if (window.RibbonDisplay) window.RibbonDisplay.apply(p);
+  if (window.I18n) window.I18n.apply(p);
   const stampSel = $('#opt-stamp');
   if (stampSel && p.stampDefault && Array.from(stampSel.options).some(o => o.value === p.stampDefault))
     stampSel.value = p.stampDefault;
