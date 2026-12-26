@@ -1167,6 +1167,9 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 /* 偏好設定逐頁：標籤固定寬不擠壓、控制項不裁切、分類目標加大 */
 .v8-prefs{gap:16px}
 .v8-pref-cat{min-height:36px;border-radius:8px;padding:8px 12px}
+.v8-pref-cat:focus{outline:none}
+.v8-pref-cat:focus-visible{outline:3px solid var(--accent);outline-offset:-3px;
+  background:rgba(21,101,192,.18);font-weight:700}
 .v8-pref-page h4{font-size:16px;margin:2px 0 12px}
 .v8-prefs .row{display:grid;grid-template-columns:200px minmax(0,1fr);
   align-items:center;gap:12px;margin:10px 0}

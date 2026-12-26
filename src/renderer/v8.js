@@ -132,7 +132,9 @@ async function openPrefs(initialCat) {
     '<div class="v8-prefs-cats" role="listbox" aria-label="偏好設定分類">' +
     '<input id="v8-prefs-search" type="search" placeholder="搜尋設定…" aria-label="搜尋設定" style="margin:0 0 8px;width:100%">' +
     '<p class="hint empty-state" id="v8-prefs-nomatch" hidden>找不到符合的設定，換個關鍵字試試。</p>' +
-    cats.map((c, i) => '<button type="button" class="v8-pref-cat' + (i === initIdx ? ' active' : '') +
+    cats.map((c, i) => '<button type="button" role="option" aria-selected="' +
+      (i === initIdx) + '" tabindex="' + (i === initIdx ? '0' : '-1') +
+      '" class="v8-pref-cat' + (i === initIdx ? ' active' : '') +
       '" data-cat="' + c.id + '">' + esc(c.name) +
       (c.settings.length ? '' : ' <small>（無設定）</small>') + '</button>').join('') +
     '</div><div class="v8-prefs-main">' +
@@ -179,13 +181,40 @@ async function openPrefs(initialCat) {
       if (first) first.click();
     }
   });
-  document.querySelectorAll('.v8-pref-cat').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.v8-pref-cat').forEach(b =>
-        b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.v8-pref-page').forEach(pg =>
-        pg.hidden = pg.dataset.page !== btn.dataset.cat);
+  const selectPrefCat = (btn, focus) => {
+    if (!btn || btn.hidden) return;
+    document.querySelectorAll('.v8-pref-cat').forEach(b => {
+      const on = b === btn;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
     });
+    document.querySelectorAll('.v8-pref-page').forEach(pg =>
+      pg.hidden = pg.dataset.page !== btn.dataset.cat);
+    btn.scrollIntoView({ block: 'nearest' });
+    if (focus) btn.focus({ preventScroll: true });
+  };
+  document.querySelectorAll('.v8-pref-cat').forEach(btn => {
+    btn.addEventListener('click', () => selectPrefCat(btn, false));
+    btn.addEventListener('keydown', e => {
+      const visible = [...document.querySelectorAll('.v8-pref-cat:not([hidden])')];
+      const i = visible.indexOf(btn);
+      let target = null;
+      if (e.key === 'ArrowDown') target = visible[Math.min(i + 1, visible.length - 1)];
+      else if (e.key === 'ArrowUp') target = visible[Math.max(i - 1, 0)];
+      else if (e.key === 'Home') target = visible[0];
+      else if (e.key === 'End') target = visible[visible.length - 1];
+      else if (e.key === 'Enter' || e.key === ' ') target = btn;
+      else return;
+      e.preventDefault();
+      selectPrefCat(target, true);
+    });
+  });
+  if (prefSearch) prefSearch.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowDown') return;
+    const first = document.querySelector('.v8-pref-cat.active:not([hidden])') ||
+      document.querySelector('.v8-pref-cat:not([hidden])');
+    if (first) { e.preventDefault(); selectPrefCat(first, true); }
   });
   const readForm = () => {
     const out = Object.assign({}, prefs());
