@@ -57,7 +57,7 @@ function makeManager(script) {
 }
 const baseOpts = {
   kind: 'llama', modelPath, serverPath, dir: tmp, port: 0,
-  healthTimeoutMs: 5000, pollMs: 20
+  healthTimeoutMs: 5000, pollMs: 20, gpus: []
 };
 
 (async () => {
@@ -106,14 +106,14 @@ const baseOpts = {
     ok(!mgr.status().running, '停止後狀態未執行');
   }
 
-  /* 2) mmproj 載入失敗 -> 純文字退回 */
+  /* 2) 使用者已挑選的 mmproj 載入失敗 -> 純文字退回 */
   {
     fs.writeFileSync(path.join(modelDir, 'mmproj-f16.gguf'), 'mmproj-dummy');
     const { mgr, calls } = makeManager([
       { stderr: 'error loading mmproj model: incompatible', exit: 1 },
       { healthy: true }
     ]);
-    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu' }));
+    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu', mmprojPath: path.join(modelDir, 'mmproj-f16.gguf') }));
     ok(calls[0].args.includes('--mmproj') && !calls[1].args.includes('--mmproj'),
       'mmproj 失敗後拿掉 --mmproj 重試');
     ok(/純文字模式/.test(r.deviceNote), '結果標示純文字退回：' + r.deviceNote);
@@ -121,14 +121,14 @@ const baseOpts = {
     fs.unlinkSync(path.join(modelDir, 'mmproj-f16.gguf'));
   }
 
-  /* 2b) dflash 載入失敗 -> 不用加速退回（主模型正常啟動） */
+  /* 2b) 使用者已挑選的 dflash 載入失敗 -> 不用加速退回（主模型正常啟動） */
   {
     fs.writeFileSync(path.join(modelDir, 'dflash-model-Q4_K_M.gguf'), 'dflash-dummy');
     const { mgr, calls } = makeManager([
       { stderr: 'error loading dflash draft model: incompatible', exit: 1 },
       { healthy: true }
     ]);
-    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu' }));
+    const r = await mgr.start(Object.assign({}, baseOpts, { deviceMode: 'cpu', draftPath: path.join(modelDir, 'dflash-model-Q4_K_M.gguf') }));
     ok(calls[0].args.includes('--model-draft') &&
        calls[0].args.includes('draft-dflash') &&
        !calls[1].args.includes('--model-draft'),
