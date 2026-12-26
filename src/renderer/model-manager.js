@@ -976,6 +976,49 @@ async function supplementMmproj(model) {
     return false;
   }
 }
+/* 補下載輔助檔新排版（wang 2026-12-26 核准設計圖）：依視覺/加速/LoRA
+   分組、每項一張卡片列（勾選、名稱＋說明小字、右大小＋★建議標籤），
+   底部顯示已勾選數量與總大小。不預勾，仍自行挑選、不自動套用。 */
+function auxDownloadHtml(pairs, model) {
+  const groups = [
+    { key: 'vision', title: '視覺模型', tag: '看圖用', types: ['mmproj'],
+      side: pairs.some(x => x.type === 'mmproj' && x.have) ? '同資料夾已有同類輔助檔' : '' },
+    { key: 'accel', title: '加速模型', tag: 'MTP 優先・DFlash 備選', types: ['mtp', 'dflash'],
+      side: '二選一就好' },
+    { key: 'lora', title: 'LoRA 模型', tag: '風格／專長微調', types: ['adapter'],
+      side: pairs.some(x => x.type === 'adapter') ? '' : '目前無可用項目' },
+    { key: 'other', title: '其他輔助檔', tag: '自行勾選', types: ['imatrix', 'tokenizer'], side: '' },
+  ];
+  const card = (x) => {
+    const i = pairs.indexOf(x);
+    const notes = [x.label,
+      x.recommended ? auxRecommendReason(x.file, model.name, x.type) : quantInfo(x.file.name).note,
+      auxPriorityNote(x.type, x.hasMtp),
+      isTinyAux(x.file) ? '太小疑似不適用' : '',
+      x.have ? '同資料夾已有同類輔助檔' : ''].filter(Boolean);
+    return '<label class="aux-dl-card' + (x.recommended ? ' aux-dl-rec' : '') + '">' +
+      '<input type="checkbox" data-aux-sup="' + i + '">' +
+      '<span class="aux-dl-main"><b>' + esc(x.file.name) + '</b>' +
+      '<small>' + esc(notes.join('・')) + '</small></span>' +
+      '<span class="aux-dl-meta"><span class="aux-dl-size">' + fmtBytes(x.file.size) + '</span>' +
+      (x.recommended ? '<span class="aux-dl-badge">★ 建議下載</span>' : '') + '</span></label>';
+  };
+  let html = '<div class="aux-dl"><p class="aux-dl-intro">主模型：<b>' + esc(model.name) + '</b><br>' +
+    '勾選你要下載的輔助檔，不勾就不下載。下載後到「我的模型」自行挑選，不會自動套用。</p>';
+  for (const g of groups) {
+    const items = pairs.filter(x => g.types.includes(x.type));
+    if (!items.length && g.key !== 'lora') continue;
+    html += '<div class="aux-dl-group"><div class="aux-dl-head"><b>' + g.title + '</b>' +
+      '<span class="aux-dl-tag">' + g.tag + '</span>' +
+      (g.side ? '<span class="aux-dl-side">' + g.side + '</span>' : '') + '</div>' +
+      (items.length ? items.map(card).join('')
+        : '<p class="aux-dl-empty">這個模型目前沒有可下載的 LoRA。下載後不會自動套用，要自行挑選，會多佔記憶體。</p>') +
+      '</div>';
+  }
+  html += '<p class="aux-dl-foot">輔助檔不能單獨啟動，會存到主模型同一資料夾。' +
+    '<span data-aux-dl-summary>已勾選 0 個，共約 0 B。</span></p></div>';
+  return html;
+}
 /* 補下載輔助檔：列出 repo 內全部輔助檔，使用者自行勾選要下載哪個；
    系統只備註作用與建議（mmproj 視覺建議、MTP 優先、DFlash 備選二選一）。 */
 async function supplementAuxAll(model) {
@@ -1011,20 +1054,22 @@ async function supplementAuxAll(model) {
     return false;
   }
   const ok = await B.showModal('補下載輔助檔（自行勾選）',
-    '<p>主模型 <b>' + esc(model.name) + '</b>。勾選你要下載的輔助檔，不勾就不下載：</p><p>' +
-    pairs.map((x, i) => '<label><input type="checkbox" data-aux-sup="' + i + '"> ' +
-      (x.recommended ? '★ 建議下載・' : '') + esc(x.label) + '：<b>' + esc(x.file.name) +
-      '</b>（' + fmtBytes(x.file.size) + '，' + esc(auxPriorityNote(x.type, x.hasMtp)) +
-      (x.recommended ? '，' + esc(auxRecommendReason(x.file, model.name, x.type)) : '') +
-      (isTinyAux(x.file) ? '，太小疑似不適用' : '') +
-      (x.have ? '，同資料夾已有同類輔助檔' : '') + '）</label><br>').join('') +
-    '</p><p class="hint">輔助檔不能單獨啟動，會存到主模型同一資料夾，下載後請在已下載清單自行挑選使用' +
-    '（mmproj 提供視覺、MTP 優先加速、DFlash 為備選，MTP 與 DFlash 選一種就好；LoRA 下載後不會自動套用，要自行挑選，會多佔記憶體）。</p>',
-    '下載勾選的輔助檔', () => {
+    auxDownloadHtml(pairs, model),
+    '下載勾選的輔助檔', { onShow: () => {
+      const summary = document.querySelector('[data-aux-dl-summary]');
+      const update = () => {
+        const chosen = pairs.filter(x => x.chosen);
+        const total = chosen.reduce((s, x) => s + (Number(x.file.size) || 0), 0);
+        if (summary) summary.textContent =
+          '已勾選 ' + chosen.length + ' 個，共約 ' + fmtBytes(total) + '。';
+      };
       document.querySelectorAll('[data-aux-sup]').forEach(cb => cb.addEventListener('change', () => {
         pairs[Number(cb.dataset.auxSup)].chosen = cb.checked;
+        cb.closest('.aux-dl-card').classList.toggle('aux-dl-on', cb.checked);
+        update();
       }));
-    });
+      update();
+    } });
   if (!ok) return false;
   const chosen = pairs.filter(x => x.chosen);
   if (!chosen.length) { msg('沒有勾選任何輔助檔，未下載。'); return false; }
@@ -1772,5 +1817,5 @@ window.addEventListener('model-inference-changed', (e) => {
   if (panel && !panel.hidden) refreshStatus();
 });
 window.ModelManagerUI = { openPanel, refreshAll,
-  _test: { isVisionModel, pairedMmproj, pairedDflash, pairedMtp, pairedLora, hasBuiltinMtp, mmprojState, classifyModelFile, isAuxModelFile, quantInfo, modelFileNote, pickAuxPair, recommendedAux, recommendedAccel, auxPriorityNote, auxRecommendReason, isTinyAux, auxSelectHtml, errText, needsVcHelp, modelVerdict, specsSummary,
+  _test: { isVisionModel, pairedMmproj, pairedDflash, pairedMtp, pairedLora, hasBuiltinMtp, mmprojState, classifyModelFile, isAuxModelFile, quantInfo, modelFileNote, pickAuxPair, recommendedAux, recommendedAccel, auxPriorityNote, auxRecommendReason, isTinyAux, auxSelectHtml, auxDownloadHtml, errText, needsVcHelp, modelVerdict, specsSummary,
     VC_REDIST_URL, showVcHelp, showErrorDetail } };

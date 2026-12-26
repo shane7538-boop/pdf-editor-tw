@@ -1429,3 +1429,34 @@ body.ribbon-label-icon-only .zoom-fit{min-width:calc(var(--rb-icon-lg)*.9 + 14px
   background:var(--card);color:var(--text);cursor:pointer;font-size:13px}
 .rail-set-actions button:hover{background:var(--btn-hover)}
 .rail-set-actions button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+/* 補下載輔助檔新排版（wang 2026-12-26 核准設計圖） */
+#modal:has(.aux-dl){width:min(780px,94vw)}
+.aux-dl-intro{margin:0 0 6px;line-height:1.65;color:var(--muted);font-size:13.5px}
+.aux-dl-intro b{color:var(--text);word-break:break-all}
+.aux-dl-group{margin-top:18px}
+.aux-dl-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.aux-dl-head b{font-size:15.5px}
+.aux-dl-tag{background:var(--panel);border:1px solid var(--border);border-radius:999px;
+  padding:2px 10px;font-size:12px;color:var(--muted);white-space:nowrap}
+.aux-dl-side{margin-left:auto;font-size:12.5px;color:var(--muted);text-align:right}
+.aux-dl-card{display:flex;align-items:center;gap:14px;padding:13px 16px;margin-bottom:10px;
+  border:1px solid var(--border);border-radius:12px;cursor:pointer;background:var(--card)}
+.aux-dl-card:hover{background:var(--hover)}
+.aux-dl-card input{width:20px;height:20px;flex:none;cursor:pointer}
+.aux-dl-rec{border-color:var(--accent);background:var(--hover)}
+.aux-dl-on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.aux-dl-main{flex:1;min-width:0}
+.aux-dl-main b{display:block;font-size:14.5px;line-height:1.4;word-break:break-all}
+.aux-dl-main small{display:block;margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.aux-dl-meta{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.aux-dl-size{font-weight:700;font-size:14px;white-space:nowrap}
+.aux-dl-badge{background:var(--accent);color:var(--on-accent,#fff);border-radius:999px;
+  padding:3px 12px;font-size:12px;font-weight:700;white-space:nowrap}
+.aux-dl-empty{margin:0;padding:13px 16px;border:1px solid var(--border);border-radius:12px;
+  color:var(--muted);font-size:13px;line-height:1.6}
+.aux-dl-foot{margin:18px 0 0;padding:13px 16px;border-radius:12px;background:var(--panel);
+  color:var(--muted);font-size:13px;line-height:1.6}
+@media (max-width:560px){
+  .aux-dl-card{gap:10px;padding:11px 12px}
+  .aux-dl-side{display:none}
+}
