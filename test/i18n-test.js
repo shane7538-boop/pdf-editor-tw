@@ -15,4 +15,34 @@ const tabs = ['檔案','首頁','視圖','註解','保護','表單','組織','�
 tabs.forEach(z => { ok(I.t('en', z) !== z, 'en tab ' + z); ok(I.t('ru', z) !== z, 'ru tab ' + z); });
 ok(Object.keys(I.DICT.en).length >= 40, 'en dict size');
 ok(Object.keys(I.DICT.ru).length >= 40, 'ru dict size');
+// 偏好設定全部字串（分類/標籤/選項/說明）都有 en/ru 翻譯
+const V8 = require('../src/v8-core.js');
+const prefStrings = new Set();
+for (const c of V8.PREF_CATEGORIES) {
+  prefStrings.add(c.name); if (c.note) prefStrings.add(c.note);
+  for (const s of c.settings) {
+    prefStrings.add(s.label); if (s.group) prefStrings.add(s.group);
+    (s.options || []).forEach(o => prefStrings.add(o[1]));
+  }
+}
+for (const z of prefStrings) {
+  if (!/[\u4e00-\u9fff]/.test(z)) continue;
+  ok(z in I.DICT.en, 'en pref string: ' + z);
+  ok(z in I.DICT.ru, 'ru pref string: ' + z);
+}
+// 主介面 index.html 靜態中文文字都有 en/ru 翻譯
+const fs = require('fs'); const path = require('path');
+let html = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/index.html'), 'utf8');
+html = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '');
+const mainStrings = new Set();
+for (const m of html.matchAll(/>([^<>]+)</g)) {
+  const t = m[1].trim();
+  if (t && /[\u4e00-\u9fff]/.test(t)) mainStrings.add(t);
+}
+for (const z of mainStrings) {
+  if (/v\d+\.\d+\.\d+/.test(z)) continue; // 版號標題隨版本變，不入字典
+  const base = z.replace(/（[A-Z]）$/, '');
+  ok(base in I.DICT.en, 'en main string: ' + z);
+  ok(base in I.DICT.ru, 'ru main string: ' + z);
+}
 console.log(`i18n-test: ${n} passed, 0 failed`);
