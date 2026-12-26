@@ -79,6 +79,7 @@ function commitEditor(save) {
   editor = null;
   const text = normText(ed.el.innerText);
   ed.wrap.remove();
+  if (ed.coverEl) ed.coverEl.remove();
   ed.toolbar.remove();
   if (!save) { B.drawOverlay(); return; }
   const pg = B.pages[ed.pageIdx];
@@ -205,7 +206,24 @@ function openEditor(block, opts) {
   wrap.appendChild(moveHandle);
   wrap.appendChild(el);
   wrap.appendChild(resizeHandle);
-  (opts.holder || $('#page-holder')).appendChild(wrap);
+  const holderEl = opts.holder || $('#page-holder');
+  /* 編輯期間遮住底下原文/既有文字框，避免透明背景時新舊文字雙影重疊
+     （wang 12:53）。遮蓋只在編輯期間顯示，不改使用者選的背景色：
+     存檔仍照 style.bg（透明就是透明）。遮蓋固定在原位置，
+     編輯框被拖移後原處仍遮住（預覽舊字被擦掉）。 */
+  const hideUnderlying = coverEdit || !!(block.ann && normText(block.text || ''));
+  let coverEl = null;
+  if (hideUnderlying) {
+    coverEl = document.createElement('div');
+    coverEl.className = 'te-edit-cover';
+    coverEl.style.left = (r.left - 2) + 'px';
+    coverEl.style.top = (r.top - 2) + 'px';
+    coverEl.style.width = (Math.max(80, r.width) + 4) + 'px';
+    coverEl.style.height = (r.height + 4) + 'px';
+    coverEl.style.background = /^#[0-9a-f]{6}$/i.test(style.bg || '') ? style.bg : '#ffffff';
+    holderEl.appendChild(coverEl);
+  }
+  holderEl.appendChild(wrap);
 
   const toolbar = document.createElement('div');
   toolbar.className = 'te-toolbar';
@@ -249,7 +267,9 @@ function openEditor(block, opts) {
   document.body.appendChild(toolbar);
 
   const coverOrig = coverEdit;
-  editor = { el, wrap, toolbar, ann: block.ann || null, pageIdx,
+  editor = { el, wrap, toolbar, coverEl, hideUnderlying,
+    coverBg: coverEl ? coverEl.style.background : null,
+    ann: block.ann || null, pageIdx,
     scaleVal: opts.scaleVal || null, toPdf: opts.toPdf || null, onCommit: opts.onCommit || null,
     style, cover: coverOrig, currentRect: r,
     origEraseRect: !coverOrig ? null
@@ -286,7 +306,13 @@ function openEditor(block, opts) {
       const b = toolbar.querySelector(sel);
       if (b) b.setAttribute('aria-pressed', b.classList.contains('active') ? 'true' : 'false');
     });
-    wrap.style.background = style.bg === 'transparent' ? 'transparent' : (style.bg || '#fff');
+    wrap.style.background = style.bg === 'transparent'
+      ? (editor.hideUnderlying ? (editor.coverBg || '#ffffff') : 'transparent')
+      : (style.bg || '#fff');
+    if (editor.coverEl && /^#[0-9a-f]{6}$/i.test(style.bg || '')) {
+      editor.coverBg = style.bg;
+      editor.coverEl.style.background = style.bg;
+    }
     const hasBorder = /^#[0-9a-f]{6}$/i.test(style.borderColor || '');
     wrap.style.border = hasBorder
       ? Math.max(0.5, style.borderWidth || 1) + 'px solid ' + style.borderColor

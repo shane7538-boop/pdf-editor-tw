@@ -280,6 +280,13 @@ body.dark .rb-sm .ic{color:#b9c9dc}
 #doctab-new{border:1px solid transparent;background:transparent;padding:4px 6px;border-radius:4px;
   color:var(--muted);display:inline-flex;margin-bottom:2px}
 #doctab-new:hover{background:var(--btn-hover)}
+#doctab-bar{position:relative}
+#doctab-new{flex:none;font-size:16px;line-height:1;min-width:28px;min-height:26px;justify-content:center;color:var(--text)}
+#doctab-new-menu{position:absolute;z-index:90;top:100%;left:8px;display:flex;flex-direction:column;min-width:170px;padding:4px;background:var(--card);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#doctab-new-menu[hidden]{display:none}
+#doctab-new-menu button{border:none;background:transparent;color:var(--text);text-align:left;padding:8px 10px;border-radius:5px;font-size:13px;cursor:pointer}
+#doctab-new-menu button:hover,#doctab-new-menu button:focus{background:var(--btn-hover)}
+.te-edit-cover{position:absolute;z-index:29;pointer-events:none}
 
 /* 左窗格：圖示列 + 窗格 */
 #sidebar{width:auto;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:row;flex:none}
@@ -605,24 +612,22 @@ body.dark .zoom-icons button{color:#b9c9dc}
 #statusbar{min-width:0}
 #status-msg{min-width:0}
 
-/* Ribbon 顯示設定變數（#148）：圖示/文字百分比（v12-ui.js 以 inline
-   style 寫入 --rb-icon-scale 0.8–1.6 / --rb-text-scale 0.8–1.4）。
-   快捷鈕 小80/90 中100/100 大133.3/112 特大150/120；下方 class 僅作
+/* Ribbon 顯示設定變數：圖示/文字百分比（v12-ui.js 以 inline style 寫入
+   --rb-icon-scale 0.8–1.6 / --rb-text-scale 0.8–1.4；預設中=1/1）。
+   快捷鈕 小80/90 中100/100 大125/110 特大140/115；下方 class 僅作
    JS 尚未寫入 inline 值時的備援，inline 值永遠優先。
-   基準（中，放大一級）：大圖示36px、小圖示18px、標籤12.5px、面板約110px、
-   按鈕最小寬62px；「大」=48/24/14px。面板高/按鈕寬隨百分比線性增減。
-   逐顆覆寫（.rb-custom-size）用按鈕自己的 --rb-btn-icon/--rb-btn-label
-   絕對 px，不受全域百分比與 rb-fit 收納影響（見下方）。 */
+   基準（中）：大圖示32px、小圖示16px、標籤11.5px、面板102px、按鈕最小寬58px；
+   面板高/按鈕寬隨百分比線性增減（大=118px/66px，與舊版大圖示一致）。 */
 body{--rb-icon-scale:1;--rb-text-scale:1;
-  --rb-icon-lg:calc(36px*var(--rb-icon-scale));
-  --rb-icon-sm:calc(18px*var(--rb-icon-scale));
-  --rb-label-size:calc(12.5px*var(--rb-text-scale));
-  --rb-panel-h:calc(110px + (var(--rb-icon-scale) - 1)*72px
-    + (var(--rb-text-scale) - 1)*24px);
-  --rb-lg-minw:calc(62px + (var(--rb-icon-scale) - 1)*36px)}
+  --rb-icon-lg:calc(32px*var(--rb-icon-scale));
+  --rb-icon-sm:calc(16px*var(--rb-icon-scale));
+  --rb-label-size:calc(11.5px*var(--rb-text-scale));
+  --rb-panel-h:calc(102px + (var(--rb-icon-scale) - 1)*64px
+    + (var(--rb-text-scale) - 1)*20px);
+  --rb-lg-minw:calc(58px + (var(--rb-icon-scale) - 1)*32px)}
 body.ribbon-icon-small{--rb-icon-scale:.8;--rb-text-scale:.9}
-body.ribbon-icon-large{--rb-icon-scale:1.333;--rb-text-scale:1.12}
-body.ribbon-icon-xlarge{--rb-icon-scale:1.5;--rb-text-scale:1.2}
+body.ribbon-icon-large{--rb-icon-scale:1.25;--rb-text-scale:1.1}
+body.ribbon-icon-xlarge{--rb-icon-scale:1.4;--rb-text-scale:1.15}
 body.ribbon-label-text-only{--rb-panel-h:calc(88px*var(--rb-text-scale,1))}
 .panel{height:calc(var(--rb-panel-h) + 9px)}
 .panel::-webkit-scrollbar{height:8px}
@@ -630,35 +635,19 @@ body.ribbon-label-text-only{--rb-panel-h:calc(88px*var(--rb-text-scale,1))}
 /* 按鈕寬度自適應文字：標籤可換行（覆寫 button 的 nowrap），
    不再被固定 60px 寬 + overflow:hidden 截斷（如「編輯註解工具」）。 */
 .rb-lg{width:max-content;min-width:var(--rb-lg-minw);
-  max-width:max(116px,calc(116px*var(--rb-text-scale,1)));flex:none;
+  max-width:max(96px,calc(96px*var(--rb-text-scale,1)));flex:none;
   font-size:var(--rb-label-size);line-height:1.25;padding:5px 4px 2px}
 .rb-lg .ic{width:var(--rb-icon-lg);height:var(--rb-icon-lg)}
-.rb-lg .rb-label{max-width:max(104px,calc(104px*var(--rb-text-scale,1)));white-space:normal;overflow-wrap:anywhere;
+.rb-lg .rb-label{max-width:max(80px,calc(80px*var(--rb-text-scale,1)));white-space:normal;overflow-wrap:anywhere;
   word-break:break-word;overflow:visible;display:-webkit-box;
   -webkit-line-clamp:2;-webkit-box-orient:vertical;text-align:center;flex:none}
 .rb-sm{flex:none;min-width:max-content;font-size:calc(var(--rb-label-size) + 1px)}
 .rb-sm .ic{width:var(--rb-icon-sm);height:var(--rb-icon-sm)}
-.rb-sm .rb-label{white-space:nowrap;overflow:visible;max-width:none}
-/* #148 逐顆大小：絕對 px 覆寫全域變數；寬度上限放寬到 120px、
-   標籤最多兩行，面板 height:auto 跟著長高，極端值（圖示56/文字18）
-   不裁切；小按鈕列高依內容（min-height 跟圖示），不被固定列高切掉。 */
-.rb-lg.rb-custom-size{font-size:var(--rb-btn-label);
-  min-width:calc(var(--rb-btn-icon) + 16px);
-  max-width:max(120px,calc(var(--rb-btn-icon) + 64px))}
-.rb-lg.rb-custom-size .ic{width:var(--rb-btn-icon);height:var(--rb-btn-icon)}
-.rb-lg.rb-custom-size .rb-label{max-width:112px}
-.rb-sm.rb-custom-size{font-size:var(--rb-btn-label);height:auto;
-  min-height:calc(var(--rb-btn-icon) + 6px)}
-.rb-sm.rb-custom-size .ic{width:var(--rb-btn-icon);height:var(--rb-btn-icon)}
-body.ribbon-label-icon-only .rb-lg.rb-custom-size{
-  min-width:calc(var(--rb-btn-icon) + 16px)}
-body.ribbon-label-text-only .rb-lg.rb-custom-size,
-body.ribbon-label-text-only .rb-sm.rb-custom-size{
-  font-size:var(--rb-btn-label)}
+.rb-sm .rb-label{white-space:nowrap;overflow:visible}
 .rb-col{flex:none}
 .split{flex:none}
 .split .rb-lg{flex:1}
-.glabel{overflow:visible;font-size:calc(11.5px*var(--rb-text-scale,1))}
+.glabel{overflow:visible;font-size:calc(11px*var(--rb-text-scale,1))}
 /* 文字顯示：僅圖示 / 僅文字 */
 body.ribbon-label-icon-only .rb-lg .rb-label,
 body.ribbon-label-icon-only .rb-sm .rb-label{display:none}
@@ -672,21 +661,20 @@ body.ribbon-label-text-only .rb-lg{justify-content:center;
   font-size:calc(var(--rb-label-size) + 1px)}
 body.ribbon-label-text-only .rb-sm{gap:0}
 @media (max-width:1500px){
-  body{--rb-lg-minw:calc(58px + (var(--rb-icon-scale,1) - 1)*36px)}
-  .rb-lg .rb-label{max-width:max(92px,calc(92px*var(--rb-text-scale,1)))}
+  body{--rb-lg-minw:calc(54px + (var(--rb-icon-scale,1) - 1)*32px)}
+  .rb-lg .rb-label{max-width:max(68px,calc(68px*var(--rb-text-scale,1)))}
 }
 @media (max-width:1150px){
-  body{--rb-lg-minw:calc(52px + (var(--rb-icon-scale,1) - 1)*36px);
-    --rb-label-size:calc(12px*var(--rb-text-scale,1))}
+  body{--rb-lg-minw:calc(48px + (var(--rb-icon-scale,1) - 1)*32px);
+    --rb-label-size:calc(11px*var(--rb-text-scale,1))}
   .rb-lg{padding:4px 2px 2px}
-  .rb-lg .rb-label{max-width:max(88px,calc(88px*var(--rb-text-scale,1)))}
+  .rb-lg .rb-label{max-width:max(60px,calc(60px*var(--rb-text-scale,1)))}
   .panel .group{padding:0 5px}
 }
 /* Ribbon 右鍵選單（顯示設定） */
 #ribbon-ctx-menu{position:fixed;z-index:120;background:var(--card);color:var(--text);
   border:1px solid var(--border);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.22);
-  padding:5px;min-width:272px;max-width:min(330px,94vw);
-  max-height:94vh;overflow-y:auto}
+  padding:5px;min-width:252px}
 #ribbon-ctx-menu[hidden]{display:none}
 #ribbon-ctx-menu .rcm-head{font-size:11.5px;color:var(--muted);padding:5px 10px 2px}
 #ribbon-ctx-menu button{display:flex;align-items:center;gap:8px;width:100%;
@@ -702,20 +690,6 @@ body.ribbon-label-text-only .rb-sm{gap:0}
   font-variant-numeric:tabular-nums}
 #ribbon-ctx-menu .rcm-slider input[type=range]{flex:1;min-width:0;
   accent-color:var(--accent)}
-#ribbon-ctx-menu .rcm-slider input[type=range]:disabled{opacity:.45}
-#ribbon-ctx-menu .rcm-slider [data-rcm-btn-val]{color:var(--text);
-  font-variant-numeric:tabular-nums}
-#ribbon-ctx-menu .rcm-btn-head{font-size:12.5px}
-#ribbon-ctx-menu .rcm-btn-name{color:var(--text);font-weight:700}
-#ribbon-ctx-menu .rcm-badge{font-size:10.5px;color:var(--accent-dark);
-  border:1px solid var(--border);border-radius:8px;padding:0 6px}
-#ribbon-ctx-menu .rcm-presets{display:flex;gap:6px;padding:4px 10px}
-#ribbon-ctx-menu .rcm-presets button{flex:1;width:auto;justify-content:center;
-  border:1px solid var(--border);padding:5px 0}
-#ribbon-ctx-menu .rcm-check-row{display:flex;align-items:center;gap:8px;
-  padding:5px 10px;font-size:13px;cursor:pointer}
-#ribbon-ctx-menu .rcm-note{font-size:11.5px;color:var(--muted);padding:0 10px 4px}
-#ribbon-ctx-menu .rcm-note-inline{font-size:11.5px;color:var(--muted)}
 /* 形狀樣式控制（粗細滑桿+數值、填滿、箭頭形式） */
 .rb-ctl-grid input[type=range]{width:86px}
 .rb-ctl-grid input[type=number]{width:58px}
@@ -828,39 +802,34 @@ body.dark #split-pane{background:#33383f}
 
 /* ribbon 響應式收納（JS 依實際溢出加 rb-fit-1/2/3） */
 .rb-ctl-grid{align-content:center;max-height:100%}
-body.rb-fit-1{--rb-icon-lg:calc(36px*min(var(--rb-icon-scale,1),
+body.rb-fit-1{--rb-icon-lg:calc(32px*min(var(--rb-icon-scale,1),
     max(var(--rb-icon-scale,1)*.75,var(--rb-icon-scale,1)*2 - 1.25)));
-  --rb-lg-minw:calc(52px + (var(--rb-icon-scale,1) - 1)*18px);
-  --rb-label-size:calc(11.5px*var(--rb-text-scale,1))}
+  --rb-lg-minw:calc(48px + (var(--rb-icon-scale,1) - 1)*16px);
+  --rb-label-size:calc(11px*var(--rb-text-scale,1))}
 body.rb-fit-1 .panel .group{padding:0 4px}
 body.rb-fit-1 .rb-ctl-grid{gap:2px 6px}
 body.rb-fit-1 .rb-ctl-grid input[type=range]{width:56px}
 body.rb-fit-1 .rb-ctl-grid select{max-width:92px}
-body.rb-fit-2{--rb-icon-lg:calc(36px*min(var(--rb-icon-scale,1),
+body.rb-fit-2{--rb-icon-lg:calc(32px*min(var(--rb-icon-scale,1),
     max(var(--rb-icon-scale,1)*.625,var(--rb-icon-scale,1)*2 - 1.375)));
-  --rb-icon-sm:calc(18px*min(var(--rb-icon-scale,1),
+  --rb-icon-sm:calc(16px*min(var(--rb-icon-scale,1),
     max(var(--rb-icon-scale,1)*.8125,var(--rb-icon-scale,1)*2 - 1.1875)));
-  --rb-lg-minw:calc(46px + (var(--rb-icon-scale,1) - 1)*18px);
-  --rb-label-size:calc(11px*var(--rb-text-scale,1))}
+  --rb-lg-minw:calc(42px + (var(--rb-icon-scale,1) - 1)*16px);
+  --rb-label-size:calc(10.5px*var(--rb-text-scale,1))}
 body.rb-fit-2 .panel .rb-sm .rb-label{display:none}
 body.rb-fit-2 .panel .glabel{display:none}
 body.rb-fit-2 .rb-ctl-grid label{font-size:11px}
 body.rb-fit-2 .rb-ctl-grid input[type=range]{width:44px}
 body.rb-fit-2 .rb-ctl-grid input[type=number]{width:44px}
-body.rb-fit-3{--rb-icon-lg:calc(36px*min(var(--rb-icon-scale,1),
+body.rb-fit-3{--rb-icon-lg:calc(32px*min(var(--rb-icon-scale,1),
     max(var(--rb-icon-scale,1)*.5625,var(--rb-icon-scale,1)*1.75 - 1.1875)));
-  --rb-lg-minw:calc(40px + (var(--rb-icon-scale,1) - 1)*18px)}
+  --rb-lg-minw:calc(36px + (var(--rb-icon-scale,1) - 1)*16px)}
 body.rb-fit-3 .panel .rb-lg .rb-label{display:none}
-/* #148 逐顆設定過的按鈕不參與自動縮小/藏標籤：圖示與文字用自己的
-   --rb-btn-* 絕對 px（上方變數收納本來就碰不到），標籤在此豁免隱藏；
-   真的放不下就靠面板橫捲+「更多」按鈕，絕不裁切使用者放大的按鈕。 */
-body.rb-fit-2 .panel .rb-sm.rb-custom-size .rb-label{display:inline}
-body.rb-fit-3 .panel .rb-lg.rb-custom-size .rb-label{display:-webkit-box}
 body.rb-fit-3 .rb-ctl-grid{grid-template-rows:repeat(3,auto)}
 body.rb-fit-3 .rb-ctl-grid select{max-width:76px}
-/* 使用者選大圖示優先：上方 rb-fit 公式在「中」100%給出27/22.5/20.25px、
-   「大」133.3%給出48/46.5/41.25px，自動收納不把大圖示壓回小尺寸，
-   改收標籤/群組；特大150%以上收納幾乎不縮圖示，靠「更多」按鈕橫捲。 */
+/* 使用者選大圖示優先：上方 rb-fit 公式在圖示125%時給出40/36/32px
+   （與舊版大圖示專屬規則相同），自動收納不把大圖示壓回小尺寸，
+   改收標籤/群組；140%以上收納幾乎不縮圖示，靠「更多」按鈕橫捲。 */
 .panel{overflow-y:hidden}
 .group-body{min-height:0;overflow:hidden}
 

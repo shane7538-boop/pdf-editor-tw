@@ -255,6 +255,40 @@ function renderDocTabs() {
     box.appendChild(div);
   });
 }
+/* 文件頁籤列「+」：開新空白檔或開啟舊檔，都在新頁籤、不關目前文件（wang 12:49）。
+   開啟舊檔取消選擇不建空頁籤（openFlow 本來就如此）。 */
+function bindDocTabNew() {
+  const btn = $('#doctab-new'), menu = $('#doctab-new-menu');
+  if (!btn || !menu || btn.dataset.bound) return;
+  btn.dataset.bound = '1';
+  const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!menu.hidden) { close(); return; }
+    const bar = $('#doctab-bar').getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(br.left - bar.left,
+      bar.width - 180)) + 'px';
+    menu.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    const first = menu.querySelector('button');
+    if (first) first.focus();
+  });
+  menu.addEventListener('click', async (e) => {
+    const item = e.target.closest('[data-doctab-new]');
+    if (!item) return;
+    e.stopPropagation();
+    close();
+    if (item.dataset.doctabNew === 'blank') await createBlankDocument();
+    else await openFlow(true);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) close();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) { close(); btn.focus(); }
+  }, true);
+}
 
 /* ---------- 開啟文件 ---------- */
 async function loadSource(name, bytes, path) {
@@ -7199,7 +7233,7 @@ Object.assign(actions, {
     status('偏好設定已儲存');
   },
   about: async () => {
-    await showModal('關於 PWD-Editor v12.10.12',
+    await showModal('關於 PWD-Editor v12.10.13',
       '<p>PWD-Editor（PingtungWanDan PDF Editor），原創開發的離線 PDF 編輯器，繁體中文介面。</p>' +
       '<p class="hint">完整功能對照表請看 ZIP 裡的「功能對照表.txt」，逐項標示已完成／部分完成／未完成。' +
       'OCR 使用開源 Tesseract（繁中+英文），準確率可能低於商業引擎。AI 助理依需求不做。</p>');
@@ -7394,6 +7428,7 @@ function bindUI() {
 
 /* ---------- 初始化 ---------- */
 async function init() {
+  bindDocTabNew();
   bindUI();
   bindOverlay();
   try {
