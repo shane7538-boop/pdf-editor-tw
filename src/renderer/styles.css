@@ -491,25 +491,38 @@ body.dark .zoom-icons button{color:#b9c9dc}
 #ie-head strong{font-size:16px}
 .ie-spacer{flex:1}
 #ie-zoom-label{min-width:52px;text-align:center;font-size:13px;color:var(--muted)}
-#ie-main{flex:1;display:flex;min-height:0}
-#ie-tools{display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--panel);border-right:1px solid var(--border);width:108px;flex:none;overflow-y:auto}
+#ie-main{flex:1;display:flex;min-height:0;min-width:0}
+#ie-tools{display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--panel);border-right:1px solid var(--border);width:108px;flex:none;overflow-y:auto;overflow-x:hidden}
 .ie-tool{text-align:left;padding:8px 10px}
-#ie-stage{flex:1;overflow:auto;display:flex;padding:16px;background:var(--bg)}
+#ie-stage{flex:1;min-width:0;overflow:auto;display:flex;padding:16px;background:var(--bg)}
 #ie-wrap{position:relative;margin:auto;line-height:0;box-shadow:0 2px 14px rgba(0,0,0,.3);
   background:repeating-conic-gradient(#cfd4dc 0% 25%,#f4f6f9 0% 50%) 0 0/20px 20px}
 #ie-canvas{display:block;touch-action:none}
 #ie-preview{position:absolute;left:0;top:0;pointer-events:none}
-#ie-panel{width:272px;flex:none;overflow-y:auto;background:var(--panel);border-left:1px solid var(--border);padding:6px 12px 16px}
-#ie-panel section{border-bottom:1px solid var(--border);padding-bottom:10px}
+/* 右側選單自適應：寬度隨視窗伸縮、內容換行收納，不出現橫向捲軸、不遮蔽 */
+#ie-panel{width:clamp(248px,22vw,348px);flex:none;overflow-y:auto;overflow-x:hidden;
+  background:var(--panel);border-left:1px solid var(--border);padding:6px 12px 16px}
+#ie-panel section{border-bottom:1px solid var(--border);padding-bottom:10px;min-width:0}
 #ie-panel h4{margin:12px 0 6px;font-size:14px}
-#ie-panel .row label{width:92px;flex:none;font-size:13px}
-#ie-panel .row input[type=number]{width:84px}
-#ie-panel .row input[type=range]{flex:1;min-width:0}
-#ie-panel .row span{font-size:13px;color:var(--muted);min-width:34px}
+#ie-panel .row{flex-wrap:wrap;min-width:0;max-width:100%}
+#ie-panel .row label{width:84px;flex:none;font-size:13px}
+#ie-panel .row label.chk{width:auto;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#ie-panel .row input,#ie-panel .row select,#ie-panel .row button{max-width:100%}
+#ie-panel .row input[type=number]{width:72px;flex:0 1 72px;min-width:0}
+#ie-panel .row input[type=range]{flex:1 1 72px;min-width:0}
+#ie-panel .row input[type=text]{flex:1 1 120px;min-width:0}
+#ie-panel .row input[type=color]{flex:0 1 56px;min-width:0}
+#ie-panel .row select{flex:1 1 110px;min-width:0}
+#ie-panel .row span{font-size:13px;color:var(--muted)}
+/* 標註樣式格：欄數依面板寬度自動增減，預覽框跟著縮放，不溢出右側 */
+#ie-panel .callout-style-grid{grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px}
+#ie-panel .callout-style-btn{min-width:0;padding:6px 2px}
+#ie-panel .cs-box{width:min(44px,100%)}
+#ie-panel .cs-name{white-space:nowrap}
 #ie-bg-swatch{display:inline-block;width:22px;height:22px;border:1px solid var(--border);border-radius:4px;background:transparent;flex:none}
 #ie-foot{padding:7px 12px;background:var(--panel);border-top:1px solid var(--border);font-size:13px;color:var(--muted);min-height:32px}
 @media (max-width:900px){
-  #ie-panel{width:220px}
+  #ie-panel{width:min(248px,42vw)}
   #ie-tools{width:88px}
 }
 
