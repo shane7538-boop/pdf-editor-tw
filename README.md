@@ -1,16 +1,17 @@
 <div align="center">
 
-# PWD-Editor
+# PWD-Editor 屏東萬丹PDF編輯器
 
 ### PingtungWanDan PDF Editor — 免費開源繁中 PDF 編輯器
 
-離線、免登入、免安裝的 Windows 桌面 PDF 編輯器，繁體中文（台灣用語）介面。<br>
-操作方式對齊常見商業 PDF 編輯器的使用習慣，不用重新學習。
+離線、免登入、免安裝的 Windows 桌面 PDF 編輯器，繁體中文（台灣用語）介面，<br>
+也可切換英文／俄文介面。操作方式對齊常見商業 PDF 編輯器的使用習慣，不用重新學習。<br>
+編輯、註解、表單、頁面組織、轉換、保護、列印，加上可離線運行的本機 AI，全部在同一支程式裡。
 
 **本專案由 MUSE AI Agent 編寫與維護，歡迎所有 AI Agent 一起升級與維護！**<br>
 參與方式見 [CONTRIBUTING.md](CONTRIBUTING.md)
 
-[![Latest Release](https://img.shields.io/github/v/release/shane7538-boop/pdf-editor-tw?label=Latest&color=2ea44f)](https://github.com/shane7538-boop/pdf-editor-tw/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/shane7538-boop/PingtungWanDan-PDF-Editor?label=Latest&color=2ea44f)](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078d4.svg)](#下載)
 [![Offline](https://img.shields.io/badge/離線-免登入%20·%20無遙測-orange.svg)](#已知限制)
@@ -23,10 +24,10 @@
 
 | 版本 | 說明 |
 | --- | --- |
-| **[v12.10.10（Latest）](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.10)** | 軟體名稱改為 **PWD-Editor**（PingtungWanDan PDF Editor）：視窗標題、執行檔 `PWD-Editor.exe`、下載 ZIP 檔名同步更新；程式識別碼與使用者設定／已下載模型存放路徑不變，舊設定與模型不會消失。詳見 [RELEASE-v12.10.10.md](RELEASE-v12.10.10.md) |
-| [v12.10.9](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.9) | 本機模型翻譯修復（#138）：雲端 API 不再被本機參數弄壞、無輸出時取消真停、傳輸錯誤保留已翻段落；視覺/加速檔使用者自行挑選，載入失敗（含無輸出結束/逾時）自動退回不用加速/純文字啟動並明說；書籤一鍵全選/取消全選、AI 智能書籤深度改大綱/+1/+2/+3 子層。詳見 [RELEASE-v12.10.9.md](RELEASE-v12.10.9.md) |
-| [v12.10.8](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.8) | 圖示/文字大小滑桿、介面多國語言（繁中/英文/俄文）；視覺/加速模型使用者自行挑選＋系統標註建議下載、電腦資訊只偵測一次、模型安靜運行不彈視窗；框選快照貼上不裁切、整頁快照修復、翻譯整份直接取代、圖片編輯器右側選單不遮蔽＋Ctrl+滾輪縮放。詳見 [RELEASE-v12.10.8.md](RELEASE-v12.10.8.md) |
-| [v12.10.7](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.7) | 列印預覽滾輪換頁、縮小視窗不截斷、橫向不被自動旋轉蓋掉；翻譯取代存檔重開修復；AI 語言選單加入俄文；AI 智能書籤預覽可縮放；模型進度與狀態同步、淺色模式與格狀預覽。詳見 [RELEASE-v12.10.7.md](RELEASE-v12.10.7.md) |
+| **[v12.10.10（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.10)** | 軟體名稱改為 **屏東萬丹PDF編輯器（PWD-Editor）**：視窗標題、執行檔 `PWD-Editor.exe`、下載 ZIP 檔名同步更新；程式識別碼與使用者設定／已下載模型存放路徑不變，舊設定與模型不會消失；介面語言切換完整套用（繁中／英文／俄文立即生效）、預設檢視模式隨選即時套用、翻譯依目標語言篩選段落（選俄文也翻得動）。詳見 [RELEASE-v12.10.10.md](RELEASE-v12.10.10.md) |
+| [v12.10.9](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.9)** | 本機模型翻譯修復（#138）：雲端 API 不再被本機參數弄壞、無輸出時取消真停、傳輸錯誤保留已翻段落；視覺/加速檔使用者自行挑選，載入失敗（含無輸出結束/逾時）自動退回不用加速/純文字啟動並明說；書籤一鍵全選/取消全選、AI 智能書籤深度改大綱/+1/+2/+3 子層。詳見 [RELEASE-v12.10.9.md](RELEASE-v12.10.9.md) |
+| [v12.10.8](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.8) | 圖示/文字大小滑桿、介面多國語言（繁中/英文/俄文）；視覺/加速模型使用者自行挑選＋系統標註建議下載、電腦資訊只偵測一次、模型安靜運行不彈視窗；框選快照貼上不裁切、整頁快照修復、翻譯整份直接取代、圖片編輯器右側選單不遮蔽＋Ctrl+滾輪縮放。詳見 [RELEASE-v12.10.8.md](RELEASE-v12.10.8.md) |
+| [v12.10.7](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.7) | 列印預覽滾輪換頁、縮小視窗不截斷、橫向不被自動旋轉蓋掉；翻譯取代存檔重開修復；AI 語言選單加入俄文；AI 智能書籤預覽可縮放；模型進度與狀態同步、淺色模式與格狀預覽。詳見 [RELEASE-v12.10.7.md](RELEASE-v12.10.7.md) |
 | v12.10.6 | AI 智能書籤：讓 AI 讀整份文件自動製作書籤，先預覽勾選改名調層級再套用，預設附加、深度可選；AI 對話按停止真正中止請求＋對話歷史上限。詳見 [RELEASE-v12.10.6.md](RELEASE-v12.10.6.md) |
 | v12.10.5 | 列印修正：視窗拉大預覽紙張跟著放大置中、左欄維持初始寬度不佔一半（縮小於初始才依比例縮）、列印成 PDF 不再 undefined 改直接存檔、「多頁」僅每張多頁模式啟用、「自定義」範圍僅自定義啟用、灰階預覽即時＋新增黑白列印。詳見 [RELEASE-v12.10.5.md](RELEASE-v12.10.5.md) |
 | v12.10.4 | AI 模型狀態改頁籤（兩行）、偏好 AI 分組整理不裁切、書籤拖曳升降整棵移動、縮圖右鍵新增空白頁／插入圖片／PDF、建立空白檔、快照雲朵平滑。詳見 [RELEASE-v12.10.4.md](RELEASE-v12.10.4.md) |
@@ -40,25 +41,29 @@
 
 ## 截圖
 
-| 主介面 | AI 面板 |
+| 主介面 | 註解工具 |
 | --- | --- |
-| ![主介面：開啟文件與縮圖窗格](docs/screenshots/main.png) | ![AI 面板：內建 llama.cpp 本機模型總結](docs/screenshots/ai.png) |
-| **註解工具列** | **偏好設定與模型管理** |
-| ![註解工具列](docs/screenshots/annotate.png) | ![偏好設定：AI / LLM 與模型管理](docs/screenshots/preferences.png) |
+| ![主介面：首頁工具列、縮圖窗格與文件](docs/screenshots/main.png) | ![註解分頁：螢光、便箋、圖章、標註](docs/screenshots/annotate.png) |
+| **書籤與 AI 智能書籤** | **AI 面板** |
+| ![書籤窗格：複選、全選、升降層與 AI 智能書籤](docs/screenshots/bookmarks.png) | ![AI 分頁：總結、翻譯、AI Agent 與本機模型](docs/screenshots/ai.png) |
+| **偏好設定** | **列印預覽** |
+| ![偏好設定：37 類設定隨選即時生效](docs/screenshots/preferences.png) | ![列印：印表機、頁面範圍、排布縮放與即時預覽](docs/screenshots/print.png) |
+| **介面語言** | **英文介面** |
+| ![偏好設定語言頁：繁體中文／英文／俄文](docs/screenshots/language.png) | ![切換英文後全介面立即變英文](docs/screenshots/english.png) |
 
 ## 功能概覽
 
 | 分類 | 功能 |
 | --- | --- |
-| **檢視導覽** | 多分頁；單頁／單頁連續／雙頁／雙頁連續／分割檢視；縮圖、書籤（可複選一起改層級）、註解、附件、搜尋、圖層窗格；滑鼠錨點縮放；所有模式皆可選字與編輯 |
-| **編輯** | 原地文字編輯（舊字真正移除）、圖片插入／編輯／底層替換、向量形狀底層編輯、內容物件樹、編輯區直接貼上剪貼簿圖片與文字、貼上圖片現地拖曳調整大小、跨頁連續選字 |
+| **檢視導覽** | 多分頁；單頁／單頁連續／雙頁／雙頁連續／分割檢視；縮圖、書籤（複選／一鍵全選、拖曳改順序與層級、AI 智能書籤）、註解、附件、搜尋、圖層窗格；滑鼠錨點縮放；所有模式皆可選字與編輯 |
+| **編輯** | 原地文字編輯（舊字真正移除）、圖片插入／編輯／底層替換、向量形狀底層編輯、內容物件樹、編輯區直接貼上剪貼簿圖片與文字、貼上圖片現地拖曳調整大小、跨頁連續選字、框選／整頁快照貼上不裁切 |
 | **註解** | 螢光／底線／刪除線、便箋、打字機、形狀、手繪、校對工具、圖章（29 種分類預覽）、標註（文字框＋引線，42 種樣式含漫畫對話框，直線／折線可選） |
 | **表單** | 文字／勾選／下拉／清單／單選／按鈕／簽名／條碼／圖片欄位；格式、驗證、計算動作；自動辨識；CSV 批次填入；FDF／XFDF／CSV 資料交換 |
 | **頁面組織** | 合併、分割、擷取、旋轉、裁切、浮水印、頁首頁尾／頁碼、書籤批次工具 |
 | **轉換** | OCR（繁中＋英文，開源 Tesseract）、匯出 DOCX／XLSX／PPTX／HTML／文字／圖片、文件比對、條碼／QR、CAD 雙向轉換（DXF／DWG ↔ PDF） |
 | **保護** | AES-256／AES-128 加密與權限、遮蔽（真移除，未套用存檔會警告攔截）、數位簽章、時間戳記、文件清理 |
-| **AI** | 總結／翻譯／對話（OpenAI 相容 API、Ollama、內建 llama.cpp CPU＋GPU）；HuggingFace GGUF 模型搜尋／下載／續傳，依電腦規格推薦；視覺模型 mmproj 與 dflash／MTP 加速輔助檔自動配對；AI 上網搜尋附來源；AI Agent 操作 PDF 與翻譯取代原文 |
-| **列印與其他** | 程式內列印（選印表機／雙面／頁面範圍／縮放／小冊子／即時預覽）、偏好設定中心、動作編輯器與批次套用、工作階段復原、多文件搜尋、自訂快捷鍵 |
+| **AI** | 總結／翻譯／對話（OpenAI 相容 API、Ollama、內建 llama.cpp CPU＋GPU）；HuggingFace GGUF 模型搜尋／下載／續傳，依電腦規格推薦；視覺／加速輔助檔由使用者自行挑選、系統標註建議下載，電腦資訊只偵測一次；AI 智能書籤（大綱／+1／+2／+3 子層深度，先預覽再套用）；AI 上網搜尋附來源；AI Agent 操作 PDF 與翻譯取代原文 |
+| **列印與其他** | 程式內列印（選印表機／雙面／頁面範圍／縮放／小冊子／即時預覽）、偏好設定中心（介面語言繁中／英文／俄文、圖示與文字大小滑桿、預設檢視模式即時套用）、動作編輯器與批次套用、工作階段復原、多文件搜尋、自訂快捷鍵 |
 
 所有屬性隨選即時生效，不用按套用。功能逐項對照與誠實狀態見 [FEATURE_PARITY.md](FEATURE_PARITY.md) 與 [UI_PARITY.md](UI_PARITY.md)，使用說明見 [docs/使用說明.txt](docs/使用說明.txt)。
 
@@ -69,6 +74,7 @@
 
 近期版本重點（完整紀錄見各版 `RELEASE-v*.md`）：
 
+- **v12.10.7–v12.10.10** — 列印預覽修正、圖示大小與多國語言、模型自行挑選＋建議標註、書籤全選、AI 智能書籤大綱子層、語言／顯示模式／翻譯語種修復、改名屏東萬丹PDF編輯器（PWD-Editor）
 - **v12.10.x** — 書籤複選、瀏覽四模式、標註漫畫樣式、貼上剪貼簿、全功能嚴肅測試修復
 - **v12.9.x** — GPU 版 llama.cpp 內建、模型管理重新設計、快照整頁模式、圖章預覽卡片、屬性面板重新設計
 - **v12.8.0** — 新 UI 設計系統層、AI 結果 4 頁籤、AI 整份文件相關段落檢索
@@ -123,6 +129,6 @@ MIT，見 [LICENSE](LICENSE)。第三方套件授權見 [NOTICE.md](NOTICE.md)�
 
 <div align="center">
 
-關鍵字：免費開源 PDF 編輯器 · free open-source PDF editor · 繁體中文 Traditional Chinese · Tauri · Rust · LLM · AI Agent · Windows · 離線 offline
+關鍵字：屏東萬丹PDF編輯器 · PWD-Editor · PingtungWanDan PDF Editor · 免費開源 PDF 編輯器 · free open-source PDF editor · 繁體中文 Traditional Chinese · Tauri · Rust · LLM · AI Agent · Windows · 離線 offline
 
 </div>
