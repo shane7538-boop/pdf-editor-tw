@@ -1,4 +1,4 @@
-# Windows CI — pdf-editor-tw（PR #105 與 main 分拆 jobs 合併版）
+# Windows CI — PWD-Editor（PR #105 與 main 分拆 jobs 合併版）
 name: Windows CI
 on:
   push:
@@ -133,12 +133,12 @@ jobs:
             else
               gh release upload "$tag" "$zip" "$zip.sha256" --clobber
             fi
-            gh release edit "$tag" --latest
+            gh release edit "$tag" --title "PWD-Editor $tag" --latest
           else
             notes="RELEASE-$tag.md"
             if [ -f "$notes" ]; then
-              gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" --title "pdf-editor-tw $tag" --notes-file "$notes" --latest
+              gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" --title "PWD-Editor $tag" --notes-file "$notes" --latest
             else
-              gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" --title "pdf-editor-tw $tag" --generate-notes --latest
+              gh release create "$tag" "$zip" "$zip.sha256" --target "$GITHUB_SHA" --title "PWD-Editor $tag" --generate-notes --latest
             fi
           fi
