@@ -146,6 +146,30 @@ app.whenReady().then(async () => {
   await sleep(200);
   bms = await js(`window.AppBridge.extras.bookmarks.map(b=>b.title+':'+b.depth)`);
   check('往左拖曳升層不誤掛兄弟', bms.join(',')==='Safety:0,Preflight:1,Environment:1,Warnings:1,Flying Safely:0', bms.join(','));
+  // 一鍵全選：含收合隱藏的子書籤；再按一次取消全選；Ctrl+A 亦全選
+  await js(`window.AppBridge.extras.bookmarks=[
+    {title:'A',page:0,depth:0,collapsed:true},{title:'A1',page:0,depth:1},
+    {title:'A2',page:0,depth:1},{title:'B',page:0,depth:0}];
+    window.AppBridge.renderOutline();`);
+  await sleep(200);
+  check('全選按鈕存在', await js(`document.querySelector('[data-bm="select-all"]').textContent==='全選'`));
+  const clickBmBtn = async () => {
+    const r = await js(`(()=>{const b=document.querySelector('[data-bm="select-all"]');b.scrollIntoView();const x=b.getBoundingClientRect();return {x:Math.round(x.left+x.width/2),y:Math.round(x.top+x.height/2)};})()`);
+    win.webContents.sendInputEvent({ type: 'mouseDown', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+    await sleep(250);
+  };
+  await clickBmBtn();
+  check('一鍵全選含收合子書籤', await js(`window.AppBridge.selectedBookmarks.length===4 && document.querySelector('.bm-count').textContent.includes('已選 4 個') && document.querySelector('[data-bm="select-all"]').textContent==='取消全選'`));
+  await clickBmBtn();
+  check('取消全選', await js(`window.AppBridge.selectedBookmarks.length===0 && document.querySelector('[data-bm="select-all"]').textContent==='全選'`));
+  await js(`(()=>{const el=document.querySelector('[data-bm-index="0"]');el.focus();
+    el.dispatchEvent(new KeyboardEvent('keydown',{key:'a',ctrlKey:true,bubbles:true,cancelable:true}));})()`);
+  await sleep(200);
+  check('Ctrl+A 全選', await js(`window.AppBridge.selectedBookmarks.length===4`));
+  await js(`document.querySelector('[data-bm="delete"]').click()`);
+  await sleep(200);
+  check('全選後批次刪除', await js(`window.AppBridge.extras.bookmarks.length===0`));
   check('console error 0', errs.length === 0, errs[0] || '');
   const ok = results.every(Boolean);
   console.log('ui-bookmark: ' + (ok ? 'PASS' : 'FAIL') + ' ' + results.filter(Boolean).length + '/' + results.length);
