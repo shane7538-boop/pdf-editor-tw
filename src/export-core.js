@@ -1685,8 +1685,8 @@
       try { V9Core.writeBasicTags(out, PDFLib, opts.tags.pagesBlocks, opts.tags.lang); }
       catch (e) { if (opts.onWarning) opts.onWarning('標籤樹寫入失敗：' + e.message); }
     }
-    out.setProducer('繁中 PDF 編輯器');
-    out.setCreator(opts.organization ? ('繁中 PDF 編輯器（' + opts.organization + '）') : '繁中 PDF 編輯器');
+    out.setProducer('PWD-Editor');
+    out.setCreator(opts.organization ? ('PWD-Editor（' + opts.organization + '）') : 'PWD-Editor');
     if (opts.encrypt && out.encrypt) {
       out.encrypt({
         userPassword: opts.encrypt.userPassword || undefined,

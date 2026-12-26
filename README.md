@@ -1,8 +1,8 @@
 <div align="center">
 
-# 繁中 PDF 編輯器
+# PWD-Editor
 
-### PDF Editor TW — 免費開源 PDF 編輯器
+### PingtungWanDan PDF Editor — 免費開源繁中 PDF 編輯器
 
 離線、免登入、免安裝的 Windows 桌面 PDF 編輯器，繁體中文（台灣用語）介面。<br>
 操作方式對齊常見商業 PDF 編輯器的使用習慣，不用重新學習。
@@ -23,7 +23,8 @@
 
 | 版本 | 說明 |
 | --- | --- |
-| **[v12.10.9（Latest）](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.9)** | 本機模型翻譯修復（#138）：雲端 API 不再被本機參數弄壞、無輸出時取消真停、傳輸錯誤保留已翻段落；視覺/加速檔使用者自行挑選，載入失敗（含無輸出結束/逾時）自動退回不用加速/純文字啟動並明說；書籤一鍵全選/取消全選、AI 智能書籤深度改大綱/+1/+2/+3 子層。詳見 [RELEASE-v12.10.9.md](RELEASE-v12.10.9.md) |
+| **[v12.10.10（Latest）](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.10)** | 軟體名稱改為 **PWD-Editor**（PingtungWanDan PDF Editor）：視窗標題、執行檔 `PWD-Editor.exe`、下載 ZIP 檔名同步更新；程式識別碼與使用者設定／已下載模型存放路徑不變，舊設定與模型不會消失。詳見 [RELEASE-v12.10.10.md](RELEASE-v12.10.10.md) |
+| [v12.10.9](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.9) | 本機模型翻譯修復（#138）：雲端 API 不再被本機參數弄壞、無輸出時取消真停、傳輸錯誤保留已翻段落；視覺/加速檔使用者自行挑選，載入失敗（含無輸出結束/逾時）自動退回不用加速/純文字啟動並明說；書籤一鍵全選/取消全選、AI 智能書籤深度改大綱/+1/+2/+3 子層。詳見 [RELEASE-v12.10.9.md](RELEASE-v12.10.9.md) |
 | [v12.10.8](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.8) | 圖示/文字大小滑桿、介面多國語言（繁中/英文/俄文）；視覺/加速模型使用者自行挑選＋系統標註建議下載、電腦資訊只偵測一次、模型安靜運行不彈視窗；框選快照貼上不裁切、整頁快照修復、翻譯整份直接取代、圖片編輯器右側選單不遮蔽＋Ctrl+滾輪縮放。詳見 [RELEASE-v12.10.8.md](RELEASE-v12.10.8.md) |
 | [v12.10.7](https://github.com/shane7538-boop/pdf-editor-tw/releases/tag/v12.10.7) | 列印預覽滾輪換頁、縮小視窗不截斷、橫向不被自動旋轉蓋掉；翻譯取代存檔重開修復；AI 語言選單加入俄文；AI 智能書籤預覽可縮放；模型進度與狀態同步、淺色模式與格狀預覽。詳見 [RELEASE-v12.10.7.md](RELEASE-v12.10.7.md) |
 | v12.10.6 | AI 智能書籤：讓 AI 讀整份文件自動製作書籤，先預覽勾選改名調層級再套用，預設附加、深度可選；AI 對話按停止真正中止請求＋對話歷史上限。詳見 [RELEASE-v12.10.6.md](RELEASE-v12.10.6.md) |

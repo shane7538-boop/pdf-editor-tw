@@ -4,7 +4,7 @@
 
 1. 先把整個 ZIP 完整解壓縮到一個資料夾（不要直接在 ZIP 裡執行）。
 v10 取代 v9：舊資料夾可刪，文件不受影響。
-2. 打開解壓後的資料夾，執行 PDF-Editor-TW.exe，不用安裝。
+2. 打開解壓後的資料夾，執行 PWD-Editor.exe，不用安裝。
 3. 第一次執行時 Windows 可能跳出藍色 SmartScreen 警告（程式沒有付費數位簽章）。
 請按「更多資訊」→「仍要執行」。
 4. 把 PDF 拖進視窗，或按「檔案 → 開啟」就能編輯。可以同時開多個分頁。
@@ -213,13 +213,13 @@ PowerPoint/HTML、文件比對、最佳化、★轉 PDF/A、★轉 PDF/X、★�
 之後右鍵 PDF「傳送到 → 繁中 PDF 編輯器」即可開啟；uninstall 可移除。
 
 （在命令提示字元執行，批次命令跑完自動結束）
-PDF-Editor-TW.exe --open 檔案.pdf --page 5
-PDF-Editor-TW.exe --merge a.pdf b.pdf -o 合併.pdf
-PDF-Editor-TW.exe --watermark "機密" in.pdf -o out.pdf
-PDF-Editor-TW.exe --pagenumbers in.pdf -o out.pdf
-PDF-Editor-TW.exe --rotate 90 in.pdf -o out.pdf
-PDF-Editor-TW.exe --macro 巨集.json a.pdf b.pdf -o 輸出資料夾
-PDF-Editor-TW.exe --convert 文件.docx -o 文件.pdf
+PWD-Editor.exe --open 檔案.pdf --page 5
+PWD-Editor.exe --merge a.pdf b.pdf -o 合併.pdf
+PWD-Editor.exe --watermark "機密" in.pdf -o out.pdf
+PWD-Editor.exe --pagenumbers in.pdf -o out.pdf
+PWD-Editor.exe --rotate 90 in.pdf -o out.pdf
+PWD-Editor.exe --macro 巨集.json a.pdf b.pdf -o 輸出資料夾
+PWD-Editor.exe --convert 文件.docx -o 文件.pdf
 結束碼：成功 0、用法錯誤 2、執行錯誤 1。
 
 
