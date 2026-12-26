@@ -145,6 +145,65 @@ app.whenReady().then(async () => {
   ok(bk.cw > bk.ch, '小冊子預覽畫布橫向 ' + bk.cw + 'x' + bk.ch);
   ok(bk.hint && bk.zoomDis && bk.nupDis, '小冊子提示+縮放/多頁停用');
   ok(/空白頁/.test(bk.nav), '小冊子首張空白頁標示 ' + bk.nav);
+  // #143 方向選橫向（自動旋轉維持預設勾選）預覽必須變橫式紙；直向/自動回復直式
+  const orientStates = await js(`(async()=>{const t=document.getElementById('pr-type');
+    const n=document.getElementById('pr-nup');const o=document.getElementById('pr-orient');
+    const out={autoRotate:document.getElementById('pr-autorotate').checked};
+    const snap=()=>({paper:document.getElementById('pr-paper-label').textContent,
+      cw:document.getElementById('pr-canvas').width,
+      ch:document.getElementById('pr-canvas').height});
+    t.value='nup';n.value='2x1';o.value='landscape';
+    o.dispatchEvent(new Event('change'));
+    await new Promise(r=>setTimeout(r,700));out.landscape=snap();
+    o.value='portrait';o.dispatchEvent(new Event('change'));
+    await new Promise(r=>setTimeout(r,700));out.portrait=snap();
+    o.value='auto';o.dispatchEvent(new Event('change'));
+    await new Promise(r=>setTimeout(r,700));out.auto=snap();return out})()`);
+  ok(orientStates.autoRotate && /297 x 210/.test(orientStates.landscape.paper) &&
+    orientStates.landscape.cw > orientStates.landscape.ch,
+    '#143 橫向預覽橫式紙 ' + JSON.stringify(orientStates.landscape));
+  ok(/210 x 297/.test(orientStates.portrait.paper) &&
+    orientStates.portrait.ch > orientStates.portrait.cw &&
+    /210 x 297/.test(orientStates.auto.paper),
+    '#143 直向/自動預覽直式紙 ' + JSON.stringify(orientStates));
+  // #141 預覽區真實滑鼠滾輪換頁；左欄滾輪只捲設定、不換頁
+  await js(`(()=>{const t=document.getElementById('pr-type');t.value='fit';
+    t.dispatchEvent(new Event('change'));})()`);
+  await sleep(700);
+  // sendInputEvent 滾輪注入在 xvfb 下約延遲 1 秒才送達，輪詢等頁碼變化
+  const wheelAt = async (pt, deltaY, expectRe) => {
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(pt.x), y: Math.round(pt.y) });
+    await sleep(100);
+    win.webContents.sendInputEvent({ type: 'mouseWheel', x: Math.round(pt.x), y: Math.round(pt.y),
+      deltaX: 0, deltaY, canScroll: true });
+    let nav = '';
+    for (let i = 0; i < 30; i++) {
+      await sleep(200);
+      nav = await js(`document.getElementById('pr-nav-label').textContent`);
+      if (expectRe && expectRe.test(nav)) break;
+      if (!expectRe && i >= 7) break; // 不換頁的情況等足延遲再判定
+    }
+    return nav;
+  };
+  const previewPt = await js(`(()=>{const r=document.querySelector('.print-preview')
+    .getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+  const navWheel1 = await wheelAt(previewPt, -240, /紙張 2 \/ 3/);
+  ok(/紙張 2 \/ 3/.test(navWheel1), '#141 預覽滾輪向下換下一張 ' + navWheel1);
+  const navWheel2 = await wheelAt(previewPt, -240, /紙張 3 \/ 3/);
+  const navWheelEnd = await wheelAt(previewPt, -240);
+  ok(/紙張 3 \/ 3/.test(navWheel2) && /紙張 3 \/ 3/.test(navWheelEnd),
+    '#141 滾到底停在最後一張不繞回 ' + navWheel2 + ' / ' + navWheelEnd);
+  const navWheelUp = await wheelAt(previewPt, 240, /紙張 2 \/ 3/);
+  ok(/紙張 2 \/ 3/.test(navWheelUp), '#141 預覽滾輪向上換上一張 ' + navWheelUp);
+  const settingsPt = await js(`(()=>{const r=document.querySelector('.print-settings')
+    .getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+80}})()`);
+  const navSettingsWheel = await wheelAt(settingsPt, -240);
+  ok(/紙張 2 \/ 3/.test(navSettingsWheel),
+    '#141 左欄滾輪不換頁 ' + navSettingsWheel);
+  await js(`(()=>{document.querySelector('.print-settings').scrollTop=0;
+    const t=document.getElementById('pr-type');t.value='booklet';
+    t.dispatchEvent(new Event('change'));})()`);
+  await sleep(700);
   // #106 列印視窗拉大：左欄維持初始寬度不佔一半，預覽紙張跟著放大置中，
   // 下方導覽列跟紙張同寬置中（wang 2026-12-25 截圖 97a44079）
   const measure = () => js(`(()=>{const m=document.getElementById('modal');
@@ -193,8 +252,46 @@ app.whenReady().then(async () => {
     '縮到比初始還小時左欄依比例縮 ' + Math.round(before.sw) + '/' + before.mw +
     ' -> ' + Math.round(resized.sw) + '/' + resized.w);
   ok(resized.saved && Math.abs(resized.saved.w - resized.w) <= 2, '列印視窗大小已記住');
+  // #142 縮小後：左欄捲到底看得到最後一項（黑白列印）、右預覽紙張與
+  // 下方頁碼列完整在對話框內、取消/列印按鈕不遮擋內容
+  const smallCheck = () => js(`(async()=>{const s=document.querySelector('.print-settings');
+    s.scrollTop=s.scrollHeight;
+    await new Promise(r=>setTimeout(r,300));
+    const m=document.getElementById('modal').getBoundingClientRect();
+    const body=document.getElementById('modal-body').getBoundingClientRect();
+    const layout=document.querySelector('.print-layout').getBoundingClientRect();
+    const sr=s.getBoundingClientRect();
+    const last=document.getElementById('pr-bw').getBoundingClientRect();
+    const sheet=document.getElementById('pr-sheet').getBoundingClientRect();
+    const nav=document.querySelector('.pr-nav').getBoundingClientRect();
+    const btns=document.getElementById('modal-btns').getBoundingClientRect();
+    const inside=(r,box)=>r.top>=box.top-1&&r.bottom<=box.bottom+1&&
+      r.left>=box.left-1&&r.right<=box.right+1;
+    return {scrollTop:s.scrollTop,scrollHeight:s.scrollHeight,clientHeight:s.clientHeight,
+      lastVisible:last.top>=sr.top-1&&last.bottom<=sr.bottom+1&&
+        last.bottom<=body.bottom+1,
+      layoutH:layout.height,bodyH:body.height,
+      sheetInside:inside(sheet,m),navInside:inside(nav,m),
+      btnsBelow:btns.top>=layout.bottom-1,
+      modal:{w:m.width,h:m.height}}})()`);
+  const small = await smallCheck();
+  ok(small.lastVisible && small.scrollHeight > small.clientHeight,
+    '#142 縮小後左欄捲到底看得到最後一項 ' + JSON.stringify(small));
+  ok(small.sheetInside && small.navInside && small.btnsBelow &&
+    small.layoutH <= small.bodyH + 1,
+    '#142 縮小後預覽/頁碼列不被截、按鈕不遮擋 ' + JSON.stringify(small));
+  // #142 視窗本身再縮窄縮矮（觸發上下排版）同樣要可達
+  win.setSize(820, 640);
+  await sleep(900);
+  const narrow = await smallCheck();
+  ok(narrow.lastVisible && narrow.sheetInside && narrow.navInside && narrow.btnsBelow,
+    '#142 窄矮視窗左欄可捲到底+預覽完整 ' + JSON.stringify(narrow));
+  win.setSize(1600, 972);
+  await sleep(900);
+  await js(`document.querySelector('.print-settings').scrollTop=0`);
   await js(`(()=>{const t=document.getElementById('pr-type');t.value='fit';
-    t.dispatchEvent(new Event('change'));
+    const o=document.getElementById('pr-orient');o.value='landscape';
+    o.dispatchEvent(new Event('change'));
     document.querySelector('#pr-range-seg button[data-v="custom"]').click();})()`);
   await sleep(500);
   await js(`document.getElementById('modal-ok').click()`);
@@ -202,6 +299,11 @@ app.whenReady().then(async () => {
   ok(printed && printed.printer === '測試印表機 B' && printed.duplex === 'long',
     '送印指定印表機+雙面 ' + JSON.stringify(printed && { p: printed.printer, d: printed.duplex }));
   ok(printed && (printed.html.match(/<img/g) || []).length === 2, '送印 2 張紙圖像');
+  ok(printed && printed.landscape === true && printed.pageSize &&
+    printed.pageSize.width > printed.pageSize.height &&
+    /@page\{size:297mm 210mm/.test(printed.html),
+    '#143 實際送印同為橫向 ' + JSON.stringify(printed &&
+      { landscape: printed.landscape, pageSize: printed.pageSize }));
   // 列印成 PDF（Microsoft Print to PDF）：直接存拼版 PDF，不送驅動、不 undefined
   await js(`document.querySelector('[data-act="print"]').click()`);
   await sleep(1200);
