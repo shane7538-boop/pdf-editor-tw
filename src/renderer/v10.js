@@ -967,6 +967,16 @@ Object.assign(B.actions, {
     openAiPane(); showAiTab('translate');
   },
   v10AiPanel: () => openAiPane(),
+  /* wang 2026-12-26：AI 面板 5 頁籤也加到上方功能列，點擊開面板並切該頁籤 */
+  v10AiTabModel: () => { openAiPane(); showAiTab('model'); },
+  v10AiTabSummary: () => { openAiPane(); showAiTab('summary'); },
+  v10AiTabChat: () => { openAiPane(); showAiTab('chat'); },
+  v10AiTabAgent: () => {
+    openAiPane(); showAiTab('agent');
+    const input = document.getElementById('ai-agent-input');
+    if (input) { input.scrollIntoView(); input.focus(); }
+  },
+  v10AiTabTranslate: () => { openAiPane(); showAiTab('translate'); },
   v10AiSettings: async () => {
     if (B.actions.prefs) await B.actions.prefs('ai');
     refreshPrivacyNote();
