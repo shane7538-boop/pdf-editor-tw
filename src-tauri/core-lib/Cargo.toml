@@ -1,6 +1,6 @@
 [package]
 name = "pdf-editor-core-lib"
-version = "12.10.25"
+version = "12.10.26"
 edition = "2021"
 description = "PWD-Editor Rust 核心邏輯（不依賴 Tauri，可獨立 cargo test）"
 
