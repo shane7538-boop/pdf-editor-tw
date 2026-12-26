@@ -1079,6 +1079,11 @@ function auxSelectHtml(m, i) {
   const loraOpts = auxOptions(m, ['adapter']);
   const recVision = recommendedAux(visionOpts, m.name, 'mmproj');
   const recAccel = recommendedAccel(accelOpts, m.name);
+  /* LoRA 列比照視覺/加速（wang 2026-12-26 截圖）：同家族才標 ★ 建議，
+     仍自行挑選、不自動套用；無 LoRA 時整列照樣顯示。 */
+  const recLoraCand = recommendedAux(loraOpts, m.name, 'adapter');
+  const recLora = (recLoraCand && auxApplicableUi(recLoraCand.name, m.name, 0))
+    ? recLoraCand : null;
   const opt = (list, cur, rec, kind) => '<option value="">不使用</option>' + list.map(x =>
     '<option value="' + esc(x.path) + '"' + (cur === x.path ? ' selected' : '') + '>' +
     (rec && x.path === rec.path ? '★ 建議・' : '') +
@@ -1112,12 +1117,15 @@ function auxSelectHtml(m, i) {
         '；MTP 與 DFlash 選一種就好）'
       : '加速模型：尚無可建議的 MTP/DFlash，可到搜尋下載自行勾選（MTP 優先）') +
     '。自行挑選，不自動配對。</span>' +
-    row('LoRA', 'lora', 'lora',
-      opt(loraOpts, ch.loraPath, null, 'lora'), ch.loraPath) +
-    '<span class="hint">' + (loraOpts.length
-      ? 'LoRA 下載後不會自動套用；選了才套用，選「不使用」就不套用。'
-      : 'LoRA：尚無已下載的 LoRA，可到搜尋下載自行勾選；下載後不會自動套用。') +
-    '每個選單後面的「刪除」只刪除目前選到的檔案。</span></div>';
+    row('LoRA 模型', 'lora', 'lora',
+      opt(loraOpts, ch.loraPath, recLora, 'lora'), ch.loraPath) +
+    '<span class="hint">' + (recLora
+      ? '★ 建議使用 LoRA 模型：' + esc(recLora.name) + '（' +
+        esc(auxRecommendReason(recLora, m.name, 'adapter')) + '）'
+      : loraOpts.length
+        ? 'LoRA 模型：下載後不會自動套用；選了才套用，選「不使用」就不套用。'
+        : 'LoRA 模型：尚無已下載的 LoRA，可到搜尋下載自行勾選；下載後不會自動套用。') +
+    '。自行挑選，不自動套用。</span></div>';
 }
 function renderLocal() {
   const box = $('#mm-local', panel);
@@ -1212,7 +1220,7 @@ function renderLocal() {
       const m = localModels[Number(btn.dataset.deleteAux)];
       const kind = btn.dataset.auxKind;
       const field = kind === 'vision' ? 'mmprojPath' : kind === 'accel' ? 'draftPath' : 'loraPath';
-      const label = kind === 'vision' ? '視覺模型' : kind === 'accel' ? '加速模型' : 'LoRA';
+      const label = kind === 'vision' ? '視覺模型' : kind === 'accel' ? '加速模型' : 'LoRA 模型';
       const targetPath = auxChoice(m)[field] || '';
       if (!targetPath || targetPath === '__builtin__') return;
       const file = localModels.find(x => x.path === targetPath);

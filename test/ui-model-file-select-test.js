@@ -8,7 +8,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 app.commandLine.appendSwitch('no-sandbox');
 app.disableHardwareAcceleration();
-let store = {};
+let store = { prefs: { uiLanguage: 'zh-Hant' } }; /* 固定繁中，避免系統語系英文時中文比對失敗 */
 ipcMain.handle('store-get', async () => store);
 ipcMain.handle('store-set', async (_e, d) => { store = Object.assign({}, store, d); return store; });
 ipcMain.handle('read-font', async () => new Uint8Array(fs.readFileSync(path.join(ROOT, 'assets/NotoSansTC-Regular.otf'))));
@@ -129,7 +129,7 @@ app.whenReady().then(async () => {
   const local = await js(`document.getElementById('mm-local').innerText`);
   ok(local.includes('視覺 mmproj 可用') && local.includes('DFlash 加速可用')
     && local.includes('MTP 加速可用') && local.includes('LoRA 可用')
-    && local.includes('自行挑選') && local.includes('不會自動套用'),
+    && local.includes('自行挑選') && local.includes('不自動套用'),
     '已下載清單標明輔助檔可用、LoRA 自行挑選不自動套用');
   const auxUi = await js(`(()=>{const box=document.getElementById('mm-local');
     const btns=[...box.querySelectorAll('[data-delete-aux]')];
@@ -141,6 +141,11 @@ app.whenReady().then(async () => {
      JSON.stringify(auxUi.kinds)===JSON.stringify(['vision','accel','lora']) &&
      auxUi.disabled.every(Boolean),
     '視覺/加速/LoRA 選單後都有刪除鈕，未選時停用 ' + JSON.stringify(auxUi));
+  ok(local.includes('LoRA 模型') &&
+     auxUi.loraOptions.some(t=>t.includes('★ 建議・') && t.includes('LoRA.gguf')) &&
+     local.includes('★ 建議使用 LoRA 模型：Muse-Glimmer-1.5-30B-LoRA.gguf') &&
+     local.includes('自行挑選，不自動套用'),
+    'LoRA 列比照視覺/加速：標籤 LoRA 模型、★ 建議選項與 ★ 說明列');
   await js(`(()=>{const sel=document.querySelector('[data-aux-lora]');
     sel.selectedIndex=[...sel.options].findIndex(o=>o.textContent.includes('LoRA.gguf'));
     sel.dispatchEvent(new Event('change',{bubbles:true}));})();0`);
@@ -154,9 +159,17 @@ app.whenReady().then(async () => {
      deleteCalls[0].path.endsWith('Muse-Glimmer-1.5-30B-LoRA.gguf'),
     'LoRA 刪除只送單檔 auxOnly ' + JSON.stringify(deleteCalls));
   const afterDelete = await js(`(()=>{const sel=document.querySelector('[data-aux-lora]');
-    return {value:sel.value, options:[...sel.options].map(o=>o.textContent)};})()`);
+    const box=document.getElementById('mm-local');
+    return {value:sel.value, options:[...sel.options].map(o=>o.textContent),
+      text:box.innerText,
+      deleteDisabled:box.querySelector('[data-delete-aux][data-aux-kind="lora"]').disabled};})()`);
   ok(afterDelete.value==='' && !afterDelete.options.some(t=>t.includes('LoRA.gguf')),
     '刪除後 LoRA 選項消失且選擇清除');
+  ok(afterDelete.text.includes('LoRA 模型') &&
+     afterDelete.text.includes('尚無已下載的 LoRA') &&
+     afterDelete.options.length===1 && afterDelete.options[0].includes('不使用') &&
+     afterDelete.deleteDisabled,
+    '無 LoRA 時 LoRA 列仍顯示（不使用＋刪除停用＋說明），不整列消失');
   ok(!local.includes('dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf\n'),
     '輔助檔不當主模型列出');
   ok(errors.length === 0, 'console error 0' + (errors[0] ? ' ' + errors[0] : ''));

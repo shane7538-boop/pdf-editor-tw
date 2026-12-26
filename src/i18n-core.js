@@ -1029,7 +1029,25 @@
 ,
       "圖章：跳出格狀預覽（依分類），點選後蓋章": "Stamp: pop up the grid preview (by category), pick one to stamp"
 ,
-      "點此跳出格狀預覽，依分類點選": "click for grid preview, pick by category"
+      "點此跳出格狀預覽，依分類點選": "click for grid preview, pick by category",
+      "視覺模型": "Vision model",
+      "加速模型": "Acceleration model",
+      "LoRA 模型": "LoRA model",
+      "不使用": "Do not use",
+      "建議使用視覺模型": "Recommended vision model",
+      "建議使用加速模型": "Recommended acceleration model",
+      "建議使用 LoRA 模型": "Recommended LoRA model",
+      "自行挑選，不自動配對": "Pick it yourself; no automatic pairing",
+      "自行挑選，不自動套用": "Pick it yourself; not applied automatically",
+      "LoRA 模型：尚無已下載的 LoRA，可到搜尋下載自行勾選；下載後不會自動套用": "LoRA model: no LoRA downloaded yet; tick one yourself under Search & Download. It will not be applied automatically after download",
+      "LoRA 模型：下載後不會自動套用；選了才套用，選「不使用」就不套用": "LoRA model: not applied automatically after download; it applies only when selected, and not when \"Do not use\" is selected",
+      "LoRA 要與主模型同家族/版本才適合套用，下載後自行挑選、不自動套用": "A LoRA must match the main model family/version; pick it yourself after download, it is not applied automatically",
+      "視覺模型：尚無可建議的 mmproj，可到搜尋下載自行勾選": "Vision model: no mmproj to recommend yet; tick one yourself under Search & Download",
+      "加速模型：尚無可建議的 MTP/DFlash，可到搜尋下載自行勾選（MTP 優先）": "Acceleration model: no MTP/DFlash to recommend yet; tick one yourself under Search & Download (MTP preferred)",
+      "視覺投影建議 F16/BF16 精度": "F16/BF16 precision recommended for the vision projector",
+      "MTP 優先，較穩省記憶體": "MTP preferred: steadier and uses less memory",
+      "DFlash 備選": "DFlash as the fallback",
+      "MTP 與 DFlash 選一種就好": "pick only one of MTP and DFlash"
     },
     "ru": {
       "檔案": "Файл",
@@ -2054,7 +2072,25 @@
 ,
       "圖章：跳出格狀預覽（依分類），點選後蓋章": "Штамп: сетка предпросмотра (по категориям), выберите для штампа"
 ,
-      "點此跳出格狀預覽，依分類點選": "щёлкните для сетки предпросмотра, выбор по категориям"
+      "點此跳出格狀預覽，依分類點選": "щёлкните для сетки предпросмотра, выбор по категориям",
+      "視覺模型": "Зрительная модель",
+      "加速模型": "Модель ускорения",
+      "LoRA 模型": "Модель LoRA",
+      "不使用": "Не использовать",
+      "建議使用視覺模型": "Рекомендуемая зрительная модель",
+      "建議使用加速模型": "Рекомендуемая модель ускорения",
+      "建議使用 LoRA 模型": "Рекомендуемая модель LoRA",
+      "自行挑選，不自動配對": "Выберите сами; автоматической пары нет",
+      "自行挑選，不自動套用": "Выберите сами; автоматически не применяется",
+      "LoRA 模型：尚無已下載的 LoRA，可到搜尋下載自行勾選；下載後不會自動套用": "Модель LoRA: загруженной LoRA пока нет; отметьте её сами в поиске и загрузке. После загрузки она не применится автоматически",
+      "LoRA 模型：下載後不會自動套用；選了才套用，選「不使用」就不套用": "Модель LoRA: после загрузки автоматически не применяется; применяется только при выборе, а при варианте «Не использовать» — нет",
+      "LoRA 要與主模型同家族/版本才適合套用，下載後自行挑選、不自動套用": "LoRA должна соответствовать семейству и версии основной модели; выберите её сами после загрузки, автоматически она не применяется",
+      "視覺模型：尚無可建議的 mmproj，可到搜尋下載自行勾選": "Зрительная модель: рекомендуемого mmproj пока нет; отметьте его сами в поиске и загрузке",
+      "加速模型：尚無可建議的 MTP/DFlash，可到搜尋下載自行勾選（MTP 優先）": "Модель ускорения: рекомендуемых MTP/DFlash пока нет; отметьте сами в поиске и загрузке (MTP предпочтительнее)",
+      "視覺投影建議 F16/BF16 精度": "Для зрительного проектора рекомендуется точность F16/BF16",
+      "MTP 優先，較穩省記憶體": "MTP предпочтительнее: стабильнее и экономит память",
+      "DFlash 備選": "DFlash как запасной вариант",
+      "MTP 與 DFlash 選一種就好": "выберите только один из MTP и DFlash"
     }
   };
   function resolveLocale(pref, systemLang) {

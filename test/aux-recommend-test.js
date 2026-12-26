@@ -41,6 +41,10 @@ ok(!T.isTinyAux(loraFile),'LoRA 小檔案不標太小不適用');
 ok(T.modelFileNote(loraFile).includes('不會自動套用') && T.modelFileNote(loraFile).includes('自行挑選'),'LoRA 說明不自動套用');
 ok(T.auxPriorityNote('adapter',false).includes('不會自動套用'),'LoRA 下載備註自行挑選');
 ok(src.includes('data-aux-lora') && src.includes('loraPath: auxChoice(model).loraPath'),'我的模型 LoRA 自選並傳給啟動');
+ok(src.includes("row('LoRA 模型', 'lora', 'lora'") &&
+   src.includes('★ 建議使用 LoRA 模型') &&
+   src.includes('尚無已下載的 LoRA'),
+  'LoRA 列比照視覺/加速：LoRA 模型標籤、★建議說明、無 LoRA 仍顯示');
 ok((src.match(/data-delete-aux/g)||[]).length>=2 && src.includes("data-aux-kind") && src.includes('auxOnly: true'),'視覺/加速/LoRA 選單後刪除單一檔案');
 ok(src.includes('只刪除這個檔案，不刪主模型和其他輔助檔'),'刪除確認明說只刪單檔');
 console.log('aux-recommend',n,'passed');
