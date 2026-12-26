@@ -486,7 +486,12 @@ function viewToPdf(vx, vy) {
   return [vx / s, h - vy / s];
 }
 function pageViewSize(pg) {
-  const d = pg.blank || pg.imageDataUrl ? { w: pg.w, h: pg.h, rot: 0 } : sources[pg.src].dims[pg.srcIndex];
+  /* 空白文件頁 src=-1、sources 為空；若頁面旗標遺失（還原/舊狀態）
+     也不可去讀 sources[-1] 讓快照/渲染整批拋錯靜默失敗（wang 實機：
+     建立空白文件後快照失敗）。無來源的頁一律當空白頁尺寸處理。 */
+  const srcDims = (!pg.blank && !pg.imageDataUrl && sources[pg.src])
+    ? sources[pg.src].dims[pg.srcIndex] : null;
+  const d = srcDims || { w: pg.w || 595, h: pg.h || 842, rot: 0 };
   const rot = (((d.rot + (pg.rot || 0)) % 360) + 360) % 360;
   const swap = rot === 90 || rot === 270;
   return { w: swap ? d.h : d.w, h: swap ? d.w : d.h, rot, baseW: d.w, baseH: d.h };
@@ -523,7 +528,7 @@ async function renderPage() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cssW, cssH);
   if (snapshot) ctx.drawImage(snapshot, 0, 0, cssW, cssH);
-  if (pg.blank) {
+  if (pg.blank || (!pg.imageDataUrl && !sources[pg.src])) {
     curViewport = null;
   } else if (pg.imageDataUrl) {
     curViewport = null;
@@ -602,7 +607,7 @@ async function renderSecondPage() {
   if (pg.imageDataUrl) {
     const img = await loadImage(pg.imageDataUrl);
     ctx.drawImage(img, 0, 0, cssW, cssH);
-  } else if (!pg.blank) {
+  } else if (!pg.blank && sources[pg.src]) {
     const page = await sources[pg.src].doc.getPage(pg.srcIndex + 1);
     if (mySeq !== secondRenderSeq) return;
     if (scale !== scaleUsed) { renderSecondPage(); return; }
@@ -1128,7 +1133,7 @@ async function renderPageToCanvas(pg, renderScale) {
   if (pg.imageDataUrl) {
     const img = await loadImage(pg.imageDataUrl);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  } else if (!pg.blank) {
+  } else if (!pg.blank && sources[pg.src]) {
     const page = await sources[pg.src].doc.getPage(pg.srcIndex + 1);
     const vp = page.getViewport({ scale: renderScale, rotation: vs.rot });
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
@@ -1842,7 +1847,7 @@ async function renderThumb(div) {
     if (pg.imageDataUrl) {
       const img = await loadImage(pg.imageDataUrl);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    } else if (!pg.blank) {
+    } else if (!pg.blank && sources[pg.src]) {
       const page = await sources[pg.src].doc.getPage(pg.srcIndex + 1);
       const vp = page.getViewport({ scale: s, rotation: vs.rot });
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
@@ -3615,6 +3620,10 @@ function compositeAnns(canvas, pageIdx, renderScale) {
   return canvas;
 }
 async function snapshotRect(rect) {
+  try { await snapshotRectInner(rect); }
+  catch (e) { status('框選快照失敗：' + ((e && e.message) || String(e))); }
+}
+async function snapshotRectInner(rect) {
   // 固定 2 倍解析度（與整頁快照一致），不要用目前縮放倍率：
   // 放大檢視時舊版 scale*2 會產出巨大圖片，貼上後看起來被放大裁切
   const renderScale = 2;
@@ -3636,10 +3645,12 @@ async function snapshotRect(rect) {
 }
 async function snapshotWholePage() {
   if (!needDoc()) return;
-  const renderScale = 2; // 整頁固定 2 倍，含註解
-  const { canvas } = await renderPageToCanvas(curPage(), renderScale);
-  compositeAnns(canvas, current, renderScale);
-  await finishSnapshot(canvas, '整頁（第 ' + (current + 1) + ' 頁）');
+  try {
+    const renderScale = 2; // 整頁固定 2 倍，含註解
+    const { canvas } = await renderPageToCanvas(curPage(), renderScale);
+    compositeAnns(canvas, current, renderScale);
+    await finishSnapshot(canvas, '整頁（第 ' + (current + 1) + ' 頁）');
+  } catch (e) { status('整頁快照失敗：' + ((e && e.message) || String(e))); }
 }
 function dataUrlToBytes(dataUrl) {
   const bin = atob(dataUrl.split(',')[1]);
@@ -4139,7 +4150,7 @@ async function renderSplitContPage(holder) {
     if (pg.imageDataUrl) {
       const img = await loadImage(pg.imageDataUrl);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    } else if (!pg.blank) {
+    } else if (!pg.blank && sources[pg.src]) {
       const page = await sources[pg.src].doc.getPage(pg.srcIndex + 1);
       const vp = page.getViewport({ scale: scale * dpr, rotation: vs.rot });
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
@@ -4438,8 +4449,11 @@ function setTool(t) {
 }
 /* #95 工具狀態殘留：切到 AI/搜尋/書籤/列印/偏好等非繪圖功能時，
    解除標註/箭頭/形狀等繪圖工具，避免回文件拖曳誤新增物件。
-   選取/手形/選取文字/編輯註解是安全工具，保留。 */
-const SAFE_TOOLS = ['select', 'editannot', 'hand', 'textsel'];
+   選取/手形/選取文字/編輯註解是安全工具，保留。
+   快照是唯讀複製、不新增物件，也保留：建立空白文件/切分頁/開 AI 面板
+   若把快照工具靜默解除，使用者拖曳只會變選字，看起來像快照失敗
+   （wang 實機：空白文件建立後快照失敗）。 */
+const SAFE_TOOLS = ['select', 'editannot', 'hand', 'textsel', 'snapshot'];
 function disarmDrawingTool(next) {
   if (!SAFE_TOOLS.includes(tool)) setTool(next || 'select');
   else if (next && tool !== next) setTool(next);
@@ -7233,7 +7247,7 @@ Object.assign(actions, {
     status('偏好設定已儲存');
   },
   about: async () => {
-    await showModal('關於 PWD-Editor v12.10.14',
+    await showModal('關於 PWD-Editor v12.10.15',
       '<p>PWD-Editor（PingtungWanDan PDF Editor），原創開發的離線 PDF 編輯器，繁體中文介面。</p>' +
       '<p class="hint">完整功能對照表請看 ZIP 裡的「功能對照表.txt」，逐項標示已完成／部分完成／未完成。' +
       'OCR 使用開源 Tesseract（繁中+英文），準確率可能低於商業引擎。AI 助理依需求不做。</p>');

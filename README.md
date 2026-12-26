@@ -24,7 +24,8 @@
 
 | 版本 | 說明 |
 | --- | --- |
-| **[v12.10.14（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.14)** | 文件頁籤旁加「+」：開啟新空白檔或開啟舊檔，都開新頁籤不關目前文件；文字編輯選透明背景時，編輯期間遮住底下原文／既有文字框，不再新舊文字重疊雙影（存檔仍照選的透明背景）。詳見 [RELEASE-v12.10.14.md](RELEASE-v12.10.14.md) |
+| **[v12.10.15（Latest）](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.15)** | AI 面板 5 頁籤（模型狀態／總結／翻譯／AI 對話／AI Agent／翻譯取代）加到上方 AI 功能列，點了開面板切該頁籤；快照修復：建立空白文件／切分頁不再靜默解除快照工具（拖曳變選字看起來像快照失敗），無來源頁面快照不再拋錯，失敗明說原因。詳見 [RELEASE-v12.10.15.md](RELEASE-v12.10.15.md) |
+| **[v12.10.14](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.14)** | 文件頁籤旁加「+」：開啟新空白檔或開啟舊檔，都開新頁籤不關目前文件；文字編輯選透明背景時，編輯期間遮住底下原文／既有文字框，不再新舊文字重疊雙影（存檔仍照選的透明背景）。詳見 [RELEASE-v12.10.14.md](RELEASE-v12.10.14.md) |
 | **[v12.10.13](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.13)** | 修復介面語言切換在 Windows Tauri 版沒作用（#154）：打包漏複製語言字典檔，選 English 介面仍全中文；補齊打包並加缺檔檢查與打包後語言切換回歸測試，選 English／俄文整個介面（含偏好設定）立即切換、切回繁中還原；右上設定旁新增國旗語言切換鈕。詳見 [RELEASE-v12.10.13.md](RELEASE-v12.10.13.md) |
 | **[v12.10.12](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.12)** | 本機模型設定改頁籤分類（目前狀態／AI 跑在哪裡／我的模型／推薦下載／搜尋下載／進階設定，推薦與搜尋分開）；推薦模型改 **gemma-4-E2B 優先**（移除舊 Qwen/Phi 推薦）；搜尋下載的輔助檔案改使用者自行勾選，系統只備註作用與建議（mmproj 視覺建議、MTP 優先加速、DFlash 備選，MTP 與 DFlash 二選一）；我的模型視覺與加速都顯示建議。詳見 [RELEASE-v12.10.12.md](RELEASE-v12.10.12.md) |
 | **[v12.10.11](https://github.com/shane7538-boop/PingtungWanDan-PDF-Editor/releases/tag/v12.10.11)** | 翻譯俄文殘留修復：小模型照抄中文不再計入已取代，自動嚴格重送（站名音譯、不留中文），仍失敗未勾選標記；圖示 □ 亂碼清除不壓原圖示；時刻表單行列不擴寬、俄文寬度估算修正減少重疊。書籤原地左右拖曳變更層級（上下改順序、中間成子書籤）。詳見 [RELEASE-v12.10.11.md](RELEASE-v12.10.11.md) |

@@ -157,6 +157,44 @@ app.whenReady().then(async () => {
     return a ? { w: a.w, h: a.h, pxW: a.w * s, pxH: a.h * s, wrapW: wrap.width, wrapH: wrap.height } : null; })()`);
   ok(zoomPaste && zoomPaste.pxW <= zoomPaste.wrapW && zoomPaste.pxH <= zoomPaste.wrapH,
     '放大檢視貼上完整落在可見區不裁切 ' + JSON.stringify(zoomPaste));
+  // 空白文件與快照（wang 實機：建立空白文件後快照失敗）：
+  // 快照工具啟用中建立空白檔，工具不可被靜默解除，拖曳仍是快照不是選字
+  await js(`window.AppBridge.setTool('snapshot')`);
+  await sleep(300);
+  const blankP = js(`window.AppBridge.actions.createBlank()`);
+  await sleep(600);
+  ok(await js(`!document.getElementById('modal-back').hidden`), '建立空白檔跳尺寸對話框');
+  await js(`document.getElementById('modal-ok').click()`);
+  await sleep(1200);
+  const blankState = await js(`({tool: window.AppBridge.tool,
+    docname: document.getElementById('docname').textContent,
+    blank: !!window.AppBridge.pages[0].blank, src: window.AppBridge.pages[0].src})`);
+  ok(blankState.blank && blankState.src === -1 && /空白文件/.test(blankState.docname),
+    '空白文件已建立 ' + JSON.stringify(blankState));
+  ok(blankState.tool === 'snapshot', '建立空白檔後快照工具保留（不被解除）');
+  clipImage = null;
+  const rect3 = await js(`(()=>{const r=document.getElementById('overlay').getBoundingClientRect();
+    return {l:r.left,t:r.top,w:r.width,h:r.height}})()`);
+  const mouse3 = (type, fx, fy) => win.webContents.sendInputEvent({ type,
+    x: Math.round(rect3.l + fx * rect3.w), y: Math.round(rect3.t + fy * rect3.h),
+    button: 'left', clickCount: 1 });
+  mouse3('mouseDown', 0.1, 0.1); await sleep(200);
+  mouse3('mouseMove', 0.5, 0.3); await sleep(200);
+  mouse3('mouseUp', 0.5, 0.3); await sleep(1200);
+  ok(!!clipImage && clipImage.startsWith('data:image/png'), '空白文件框選快照進剪貼簿');
+  clipImage = null;
+  await js(`window.AppBridge.actions.snapshotPage()`);
+  await sleep(1000);
+  ok(!!clipImage && /整頁.*快照已複製/.test(await js(`document.getElementById('status-msg').textContent`)),
+    '空白文件整頁快照成功');
+  // 切回原 PDF 再快照：空白檔的空 sources 不可污染原文件
+  await js(`document.querySelectorAll('#doctabs .doctab')[0].click()`);
+  await sleep(1000);
+  clipImage = null;
+  await js(`window.AppBridge.actions.snapshotPage()`);
+  await sleep(1000);
+  ok(!!clipImage && /整頁.*快照已複製/.test(await js(`document.getElementById('status-msg').textContent`)),
+    '切回原文件整頁快照成功');
   ok(errors.length === 0, 'console error 0' + (errors[0] ? ' ' + errors[0] : ''));
   console.log(`ui-snapshot-test: ${pass} pass, ${fail} fail`);
   app.exit(fail ? 1 : 0);
