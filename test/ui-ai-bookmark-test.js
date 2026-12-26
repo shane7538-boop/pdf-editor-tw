@@ -76,6 +76,7 @@ app.whenReady().then(async () => {
   };
   try {
     await sleep(1500);
+    await js(`localStorage.removeItem('aiBookmarkPreviewSize')`);
     await js(`(async()=>{const f=await window.api.readFilePath('/tmp/aibm-fixture.pdf');
       await window.AppBridge.openDocument(f.name,f.bytes,f.path,false);
       window.AppBridge.extras.bookmarks=[];
@@ -103,6 +104,73 @@ app.whenReady().then(async () => {
        document.querySelector('#modal-body').textContent.includes('未核對')`));
     check('核對到預設勾選', await js(
       `document.querySelector('.aibm-pick[data-i="0"]').checked`));
+
+    /* #159 預覽視窗可縮放、長標題名稱框不被頁碼/階層擋住重疊 */
+    await js(`document.querySelector('.aibm-title[data-i="0"]').value=
+      '第一章 總則與安全注意事項以及所有操作人員都必須遵守的完整規定說明'`);
+    const measurePreview = () => js(`(()=>{
+      const m=document.getElementById('modal');
+      const r=s=>{const b=document.querySelector(s).getBoundingClientRect();
+        return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,
+          width:b.width,height:b.height};};
+      const overlap=(a,b)=>a.left<b.right-1&&b.left<a.right-1&&
+        a.top<b.bottom-1&&b.top<a.bottom-1;
+      const title=r('.aibm-title[data-i="0"]');
+      const page=r('.aibm-page[data-i="0"]');
+      const depth=r('.aibm-depth[data-i="0"]');
+      const mr=m.getBoundingClientRect();
+      return {mw:m.offsetWidth,mh:m.offsetHeight,
+        wide:m.classList.contains('modal-wide'),
+        resizable:m.classList.contains('modal-resizable'),
+        handles:document.querySelectorAll('.modal-resize-handle').length,
+        titleW:title.width,overlapTP:overlap(title,page),
+        overlapTD:overlap(title,depth),overlapPD:overlap(page,depth),
+        x:mr.right-3,y:mr.bottom-3,
+        saved:JSON.parse(localStorage.getItem('aiBookmarkPreviewSize')||'null')};
+    })()`);
+    const pv0 = await measurePreview();
+    check('#159 預覽預設寬版且名稱框夠寬', pv0.wide && pv0.mw >= 900 &&
+      pv0.titleW >= 320, 'modal=' + pv0.mw + ' title=' + Math.round(pv0.titleW));
+    check('#159 名稱/頁碼/階層不重疊（預設大小）',
+      !pv0.overlapTP && !pv0.overlapTD && !pv0.overlapPD,
+      JSON.stringify(pv0));
+    check('#159 預覽有縮放把手', pv0.resizable && pv0.handles === 3,
+      'handles=' + pv0.handles);
+    /* 真實滑鼠拖右下角縮小 */
+    win.webContents.sendInputEvent({ type: 'mouseDown',
+      x: Math.round(pv0.x), y: Math.round(pv0.y), button: 'left', clickCount: 1 });
+    win.webContents.sendInputEvent({ type: 'mouseMove',
+      x: Math.round(pv0.x) - 260, y: Math.round(pv0.y) - 140 });
+    await sleep(300);
+    win.webContents.sendInputEvent({ type: 'mouseUp',
+      x: Math.round(pv0.x) - 260, y: Math.round(pv0.y) - 140, button: 'left' });
+    await sleep(500);
+    const pv1 = await measurePreview();
+    check('#159 拖曳右下角可縮小視窗', pv1.mw < pv0.mw - 150 &&
+      pv1.mh < pv0.mh - 80,
+      pv0.mw + 'x' + pv0.mh + ' -> ' + pv1.mw + 'x' + pv1.mh);
+    check('#159 縮小後名稱/頁碼/階層仍不重疊',
+      !pv1.overlapTP && !pv1.overlapTD && !pv1.overlapPD && pv1.titleW >= 200,
+      'title=' + Math.round(pv1.titleW) + ' ' + JSON.stringify(pv1));
+    check('#159 預覽視窗大小已記住', !!pv1.saved &&
+      Math.abs(pv1.saved.w - pv1.mw) <= 2 && Math.abs(pv1.saved.h - pv1.mh) <= 2,
+      JSON.stringify(pv1.saved));
+    /* 真實滑鼠拖右下角放大回來，版面跟著正常 */
+    win.webContents.sendInputEvent({ type: 'mouseDown',
+      x: Math.round(pv1.x), y: Math.round(pv1.y), button: 'left', clickCount: 1 });
+    win.webContents.sendInputEvent({ type: 'mouseMove',
+      x: Math.round(pv1.x) + 200, y: Math.round(pv1.y) + 100 });
+    await sleep(300);
+    win.webContents.sendInputEvent({ type: 'mouseUp',
+      x: Math.round(pv1.x) + 200, y: Math.round(pv1.y) + 100, button: 'left' });
+    await sleep(500);
+    const pv2 = await measurePreview();
+    check('#159 拖曳放大後名稱框跟著變寬且不重疊',
+      pv2.mw > pv1.mw + 120 && pv2.titleW > pv1.titleW + 80 &&
+      !pv2.overlapTP && !pv2.overlapTD,
+      pv1.mw + '->' + pv2.mw + ' title ' + Math.round(pv1.titleW) +
+      '->' + Math.round(pv2.titleW));
+
     /* 改名第一項、取消勾選 2.1 */
     await js(`document.querySelector('.aibm-title[data-i="0"]').value='Chapter 1 Overview';
       document.querySelector('.aibm-pick[data-i="3"]').click();`);
@@ -115,6 +183,12 @@ app.whenReady().then(async () => {
       bms.join(','));
     check('套用後面板工具列仍有 AI 按鈕',
       await js(`!!document.querySelector('#side-outline .bm-toolbar .aibm-btn')`));
+    check('#159 預覽關閉後視窗還原（不影響下個對話框）', await js(
+      `(()=>{const m=document.getElementById('modal');
+        return !m.classList.contains('modal-wide') &&
+          !m.classList.contains('modal-resizable') &&
+          !document.querySelector('.modal-resize-handle') &&
+          !m.style.width && !m.style.height;})()`));
 
     /* 一次復原整批退回 */
     await js(`document.dispatchEvent(new KeyboardEvent('keydown',

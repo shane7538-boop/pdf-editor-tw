@@ -2665,24 +2665,28 @@ function validateToJs(expr) {
 /* ---------- 對話框 / 進度 ---------- */
 let modalQueue = Promise.resolve();
 let modalOpen = false;
-/* onShow：視窗真正顯示（bodyHTML 已寫入 DOM）後才呼叫。已有視窗開啟時
-   showModal 會排隊，若呼叫端在 showModal 回傳後立刻 querySelector 綁事件，
-   綁到的是舊視窗的元素，排隊的視窗顯示時卡片就變死按鈕（#156 審查）。
-   需要綁視窗內元素的呼叫端一律用 onShow。 */
-function showModal(title, bodyHTML, okText, onShow) {
+/* 第 4 參數可為 onShow 函數（視窗顯示後綁事件，#156）或 opts 物件
+   { wide, resizable:{storageKey,minW,minH,defaultW,defaultH}, onShow }（#159）。 */
+function showModal(title, bodyHTML, okText, optsOrOnShow) {
+  const opts = typeof optsOrOnShow === 'function' ? { onShow: optsOrOnShow } : optsOrOnShow;
   if (!modalOpen) {
     modalOpen = true;
-    const p = showModalNow(title, bodyHTML, okText, onShow);
+    const p = showModalNow(title, bodyHTML, okText, opts);
     modalQueue = p.then(() => { modalOpen = false; }, () => { modalOpen = false; });
     return p;
   }
-  const run = () => { modalOpen = true; return showModalNow(title, bodyHTML, okText, onShow); };
+  const run = () => { modalOpen = true; return showModalNow(title, bodyHTML, okText, opts); };
   const p = modalQueue.then(run, run);
   modalQueue = p.then(() => { modalOpen = false; }, () => { modalOpen = false; });
   return p;
 }
-function showModalNow(title, bodyHTML, okText, onShow) {
+function showModalNow(title, bodyHTML, okText, opts) {
   return new Promise(resolve => {
+    const modal = $('#modal');
+    let cleanupResize = null;
+    if (opts && opts.wide) modal.classList.add('modal-wide');
+    if (opts && opts.resizable)
+      cleanupResize = setupModalResize(modal, opts.resizable);
     $('#modal-title').textContent = title;
     $('#modal-body').innerHTML = bodyHTML;
     $('#modal-ok').textContent = okText || '確定';
@@ -2693,6 +2697,8 @@ function showModalNow(title, bodyHTML, okText, onShow) {
       $('#modal-back').hidden = true;
       $('#modal-ok').onclick = null;
       $('#modal-cancel').onclick = null;
+      if (cleanupResize) cleanupResize();
+      if (opts && opts.wide) modal.classList.remove('modal-wide');
       resolve(val);
     };
     $('#modal-ok').onclick = () => done(true);
@@ -2706,7 +2712,7 @@ function showModalNow(title, bodyHTML, okText, onShow) {
     const origDone = done;
     $('#modal-ok').onclick = () => { document.removeEventListener('keydown', escH, true); origDone(true); };
     $('#modal-cancel').onclick = () => { document.removeEventListener('keydown', escH, true); origDone(false); };
-    if (onShow) onShow();
+    if (opts && opts.onShow) opts.onShow();
   });
 }
 async function textModal(title, placeholder, preset) {
@@ -4411,16 +4417,34 @@ function parsePageRange(text, total) {
    右即時預覽（紙張 mm/縮放%/頁碼導覽）。在本程式內選印表機直接送印，
    不跳外部 PDF 程式。邏輯在 print-core.js。 */
 
-/* 列印視窗自由拉伸（#106）：右/下/右下角拖曳，記住大小，預覽跟著重繪 */
-function setupPrintModalResize(modal, onResize) {
+/* 對話框自由拉伸（#106 列印、#159 AI 書籤預覽共用）：右/下/右下角拖曳，
+   記住大小（storageKey 分開存，互不干擾）。opts 可給 minW/minH 與
+   defaultW/defaultH（無記憶大小時的初始尺寸）。 */
+function setupModalResize(modal, opts) {
+  const o = opts || {};
+  const minW = o.minW || 720, minH = o.minH || 520;
+  const storageKey = o.storageKey || 'printModalSize';
+  const onResize = o.onResize || null;
   modal.classList.add('modal-resizable');
+  modal.style.setProperty('--modal-min-w', minW + 'px');
+  modal.style.setProperty('--modal-min-h', minH + 'px');
+  let sized = false;
   try {
-    const saved = JSON.parse(localStorage.getItem('printModalSize') || 'null');
-    if (saved && saved.w >= 720 && saved.h >= 520) {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+    if (saved && saved.w >= minW && saved.h >= minH) {
       modal.style.width = Math.min(saved.w, window.innerWidth * 0.98) + 'px';
       modal.style.height = Math.min(saved.h, window.innerHeight * 0.96) + 'px';
+      sized = true;
     }
   } catch (e) { /* 忽略損壞的偏好 */ }
+  if (!sized && (o.defaultW || o.defaultH)) {
+    if (o.defaultW)
+      modal.style.width = Math.max(Math.min(minW, window.innerWidth * 0.98),
+        Math.min(o.defaultW, window.innerWidth * 0.98)) + 'px';
+    if (o.defaultH)
+      modal.style.height = Math.max(Math.min(minH, window.innerHeight * 0.96),
+        Math.min(o.defaultH, window.innerHeight * 0.96)) + 'px';
+  }
   const handles = ['e', 's', 'se'].map(dir => {
     const h = document.createElement('div');
     h.className = 'modal-resize-handle handle-' + dir;
@@ -4437,10 +4461,12 @@ function setupPrintModalResize(modal, onResize) {
   const onMove = e => {
     if (!dragState) return;
     const w = dragState.dir.includes('e')
-      ? Math.max(720, Math.min(window.innerWidth * 0.98, dragState.w + e.clientX - dragState.x))
+      ? Math.max(Math.min(minW, window.innerWidth * 0.98),
+          Math.min(window.innerWidth * 0.98, dragState.w + e.clientX - dragState.x))
       : dragState.w;
     const h = dragState.dir.includes('s')
-      ? Math.max(520, Math.min(window.innerHeight * 0.96, dragState.h + e.clientY - dragState.y))
+      ? Math.max(Math.min(minH, window.innerHeight * 0.96),
+          Math.min(window.innerHeight * 0.96, dragState.h + e.clientY - dragState.y))
       : dragState.h;
     modal.style.width = w + 'px';
     modal.style.height = h + 'px';
@@ -4452,9 +4478,9 @@ function setupPrintModalResize(modal, onResize) {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
     try {
-      localStorage.setItem('printModalSize', JSON.stringify(
+      localStorage.setItem(storageKey, JSON.stringify(
         { w: modal.offsetWidth, h: modal.offsetHeight }));
-    } catch (e) { /* 儲存失敗不擋列印 */ }
+    } catch (e) { /* 儲存失敗不擋操作 */ }
     schedule();
   };
   handles.forEach(h => h.addEventListener('pointerdown', e => {
@@ -4472,7 +4498,14 @@ function setupPrintModalResize(modal, onResize) {
     handles.forEach(h => h.remove());
     modal.classList.remove('modal-resizable');
     modal.style.width = ''; modal.style.height = '';
+    modal.style.removeProperty('--modal-min-w');
+    modal.style.removeProperty('--modal-min-h');
   };
+}
+/* 列印視窗拉伸（#106）：沿用共用機制，大小存 printModalSize */
+function setupPrintModalResize(modal, onResize) {
+  return setupModalResize(modal,
+    { storageKey: 'printModalSize', minW: 720, minH: 520, onResize });
 }
 async function printDoc() {
   if (!pages.length) { status('請先開啟 PDF'); return; }
