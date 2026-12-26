@@ -337,7 +337,7 @@
       }
     });
     doc.setTitle(opts.title || 'CAD 圖面');
-    doc.setProducer('繁中 PDF 編輯器');
+    doc.setProducer('PWD-Editor');
     return doc.save();
   }
 

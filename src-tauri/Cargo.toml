@@ -1,8 +1,8 @@
 [package]
 name = "pdf-editor-tw"
-version = "12.10.8"
+version = "12.10.9"
 edition = "2021"
-description = "繁中 PDF 編輯器（Tauri 版：Rust 後端 + 既有 HTML/CSS/JS 介面）"
+description = "PWD-Editor（Tauri 版：Rust 後端 + 既有 HTML/CSS/JS 介面）"
 
 # workspace：core-lib 為不依賴 tauri 的核心邏輯，可在無 webkit2gtk
 # 的環境獨立 cargo test；本 crate 只做 Tauri 綁定。

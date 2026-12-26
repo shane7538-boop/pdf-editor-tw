@@ -39,7 +39,7 @@ async function searchWeb(query, opts) {
   opts = opts || {};
   const q = String(query || '').trim().slice(0, 300);
   if (!q) throw new Error('搜尋關鍵字是空的');
-  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PDF-Editor-TW' };
+  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PWD-Editor' };
   if (opts.apiUrl) {
     const url = opts.apiUrl.includes('{q}')
       ? opts.apiUrl.replace('{q}', encodeURIComponent(q))

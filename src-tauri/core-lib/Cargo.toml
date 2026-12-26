@@ -1,8 +1,8 @@
 [package]
 name = "pdf-editor-core-lib"
-version = "12.10.8"
+version = "12.10.9"
 edition = "2021"
-description = "繁中 PDF 編輯器 Rust 核心邏輯（不依賴 Tauri，可獨立 cargo test）"
+description = "PWD-Editor Rust 核心邏輯（不依賴 Tauri，可獨立 cargo test）"
 
 # 核心邏輯刻意不依賴 tauri crate：LLM HTTP、條碼、向量解析/改寫
 # 都能在沒有 webkit2gtk 的 Linux 環境真跑測試；src-tauri 主 crate
