@@ -161,8 +161,9 @@ app.whenReady().then(async () => {
       tb.querySelector('.te-done').click(); return out;})()`);
     await sleep(300);
     a = await annState(`a=>a.type==='note'`);
-    check('便籤透明+無邊框寫入',
-      r.bg === 'rgba(0, 0, 0, 0)' && a && a.bg === 'transparent' && a.borderColor === 'none',
+    // 編輯期間不透明遮蓋防雙影（wang 12:53）；寫入的 bg 仍是 transparent
+    check('便籤透明+無邊框寫入（編輯中遮蓋不透）',
+      r.bg !== 'rgba(0, 0, 0, 0)' && a && a.bg === 'transparent' && a.borderColor === 'none',
       JSON.stringify({ r, a }));
     // 還原便籤背景供存檔像素/內容檢查
     await ev(`(()=>{const a=window.AppBridge.pages[0].anns.find(x=>x.type==='note');
