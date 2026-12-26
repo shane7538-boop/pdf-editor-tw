@@ -182,8 +182,22 @@ app.whenReady().then(async () => {
        見 docs-menu-inventory.md）刻意合併重複入口：頁面操作以組織頁籤為唯一入口、
        傳送留分享頁籤與快速存取，首頁不再重複。故期望更新為現行刻意設計，
        並在下一項斷言被移走的功能仍可達（不是空殼、不是遺失）。 */
-    check('首頁群組順序（v12.4 選單合併後，#57）', JSON.stringify(homeGroups) === JSON.stringify(
-      ['工具','快照','縮放','編輯','註解','圖章']), homeGroups.join('/'));
+    check('首頁群組順序（快照/縮放排版：尋找獨立群組）', JSON.stringify(homeGroups) === JSON.stringify(
+      ['工具','尋找','快照','縮放','編輯','註解','圖章']), homeGroups.join('/'));
+    check('快照/縮放排版：整頁快照大按鈕+縮放三顆標籤、無單頁/雙頁/連續', await ev(`(() => {
+      const home = document.querySelector('.panel[data-panel="home"]');
+      const zoomLabels = Array.from(home.querySelectorAll('.zoom-fit .rb-label'))
+        .map(g => g.textContent.trim());
+      const homeActs = Array.from(home.querySelectorAll('[data-act]')).map(b => b.dataset.act);
+      const viewActs = Array.from(document.querySelectorAll(
+        '.panel[data-panel="view"] [data-act]')).map(b => b.dataset.act);
+      return !!home.querySelector('.rb-lg[data-act="snapshotPage"]') &&
+        JSON.stringify(zoomLabels) === JSON.stringify(['適應頁面','適應寬度','實際大小']) &&
+        !homeActs.includes('twoPage') && !homeActs.includes('scrollPage') &&
+        viewActs.includes('twoPage') && viewActs.includes('scrollPage') &&
+        !!document.querySelector('#sb-single') && !!document.querySelector('#sb-two') &&
+        !!document.querySelector('#sb-scroll');
+    })()`));
     check('頁面/傳送功能仍可達（組織頁面群組/分享傳送群組/快速存取傳送）', await ev(`(() => {
       const orgGroups = Array.from(document.querySelectorAll(
         '.panel[data-panel="organize"] .glabel')).map(g => g.textContent.trim());
@@ -199,7 +213,7 @@ app.whenReady().then(async () => {
         !!document.querySelector('#quick-access [data-act="v3SendTo"]');
     })()`));
     const editLabels = await ev(`Array.from(document.querySelectorAll(
-      '.panel[data-panel="home"] .group:nth-child(4) .split .rb-lg .rb-label'))
+      '.panel[data-panel="home"] .group:nth-child(5) .split .rb-lg .rb-label'))
       .map(g => g.textContent.trim())`);
     check('編輯群組：編輯文字/所有內容/文字元件/圖像/形狀/選擇',
       JSON.stringify(editLabels) === JSON.stringify(

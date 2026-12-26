@@ -1340,3 +1340,14 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .mm-aux-select select{max-width:min(620px,calc(100vw - 180px));min-width:0}
 .mm-file-aux{opacity:1;cursor:pointer}
 .mm-file-aux input{cursor:pointer}
+
+/* 快照/縮放排版（wang 2026-12-26 核准圖）：尋找｜快照｜縮放緊湊並排，
+   縮放下排只留適應頁面/適應寬度/實際大小三顆帶標籤按鈕等寬填滿，
+   拿掉單頁/雙頁/連續（功能保留在檢視頁籤與狀態列）。 */
+.zoom-ctl{gap:2px;padding:2px 0;justify-content:space-between}
+.zoom-top{justify-content:center}
+.zoom-fit-row{gap:2px;align-items:stretch}
+.zoom-fit{flex:1 1 0;min-width:0;width:auto;padding:3px 2px 1px;gap:2px}
+.zoom-fit .ic{width:calc(var(--rb-icon-lg)*.9);height:calc(var(--rb-icon-lg)*.9)}
+.zoom-fit .rb-label{white-space:nowrap}
+body.ribbon-label-icon-only .zoom-fit{min-width:calc(var(--rb-icon-lg)*.9 + 14px)}
