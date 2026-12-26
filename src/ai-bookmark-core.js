@@ -5,13 +5,20 @@
 (function (global) {
 'use strict';
 var MAX_BOOKMARKS = 500;
+/* 深度選項（wang 2026-12-26）：大綱／大綱+1子層／+2子層／+3子層，
+   對應最大層級 0／1／2／3；預設大綱+1子層。
+   舊值 chapter/section/deep 保留對應，舊設定不遺失。 */
 var DEPTH_MODES = {
-chapter: { maxDepth: 0, label: '只要章'},
-section: { maxDepth: 1, label: '章＋節'},
-deep: { maxDepth: 3, label: '更細（至多四層）'}
+outline: { maxDepth: 0, label: '大綱'},
+outline1: { maxDepth: 1, label: '大綱+1子層'},
+outline2: { maxDepth: 2, label: '大綱+2子層'},
+outline3: { maxDepth: 3, label: '大綱+3子層'},
+chapter: { maxDepth: 0, label: '大綱'},
+section: { maxDepth: 1, label: '大綱+1子層'},
+deep: { maxDepth: 3, label: '大綱+3子層'}
 };
 function maxDepthOf(mode) {
-return (DEPTH_MODES[mode] || DEPTH_MODES.section).maxDepth;
+return (DEPTH_MODES[mode] || DEPTH_MODES.outline1).maxDepth;
 }
 function cleanTitle(s) {
 return String(s == null? '': s).replace(/\s+/g, ' ').trim();
@@ -94,7 +101,7 @@ var system = '你是 PDF 文件的書籤製作助手。依文件內容判斷章�
 '- title 必須用文件中的標題原文，不要改寫、不要編造不存在的標題。\n' +
 '- page 是實際頁碼（【第N頁】的 N，或候選行標示的頁碼），' +
 '不要用目錄頁上印的頁碼。\n' +
-'- depth 是層級：0=章、1=節、2=小節、3=更細；本次至多 ' + maxDepth +
+'- depth 是層級：0=大綱、1=大綱的第1子層、2=第2子層、3=第3子層；本次至多 ' + maxDepth +
 '，子層緊接在父層後面，層級一次最多深一層。\n' +
 '- 依頁碼順序排列；同一標題只出現一次；不確定是不是標題就不要放。\n' +
 '- 本段若沒有章節標題，回 {"bookmarks":[]}，不要編造。';

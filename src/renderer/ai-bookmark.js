@@ -102,9 +102,10 @@ async function openAiBookmarks() {
   const existing = (B.extras.bookmarks || []).length;
   const okOpt = await B.showModal('AI 智能書籤',
     '<div class="row"><label>深度</label><select id="aibm-depth-mode">' +
-    '<option value="chapter">只要章</option>' +
-    '<option value="section" selected>章＋節（建議）</option>' +
-    '<option value="deep">更細（至多四層）</option></select></div>' +
+    '<option value="outline">大綱</option>' +
+    '<option value="outline1" selected>大綱+1子層（建議）</option>' +
+    '<option value="outline2">大綱+2子層</option>' +
+    '<option value="outline3">大綱+3子層</option></select></div>' +
     '<div class="row"><label>套用方式</label><select id="aibm-mode">' +
     '<option value="append" selected>附加到現有書籤（建議）</option>' +
     '<option value="replace">取代全部現有書籤</option></select></div>' +

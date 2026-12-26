@@ -1832,14 +1832,27 @@ function renderOutline() {
   // #66 層級工具列：縮排/取消縮排/展開收合（隨選立即生效）
   const bar = document.createElement('div');
   bar.className = 'bm-toolbar';
+  const allSelected = bms.length > 0 && selectedBookmarks.size >= bms.length;
   bar.innerHTML = '<button type="button" data-bm="outdent" title="取消縮排（Shift+Tab）">⇤ 升層</button>' +
     '<button type="button" data-bm="indent" title="縮排為子書籤（Tab）">⇥ 降層</button>' +
     '<button type="button" data-bm="expand" title="全部展開">展開</button>' +
     '<button type="button" data-bm="collapse" title="全部收合">收合</button>' +
     '<button type="button" data-bm="delete" title="刪除已選書籤（Delete）">刪除</button>' +
+    '<button type="button" data-bm="select-all" title="' + (allSelected ? '取消選取全部書籤' : '一鍵選取全部書籤（含收合的子書籤）') + '">' + (allSelected ? '取消全選' : '全選') + '</button>' +
     '<span class="hint bm-count"></span><span class="hint">Ctrl/Shift 複選，拖曳改順序/層級</span>';
   bar.addEventListener('click', e => {
     const act = e.target.dataset && e.target.dataset.bm; if (!act) return;
+    if (act === 'select-all') {
+      if (selectedBookmarks.size >= bms.length) {
+        selectedBookmarks.clear(); selectedBookmark = -1; bookmarkAnchor = -1;
+        renderOutline(); status('已取消全選書籤');
+      } else {
+        selectedBookmarks = new Set(bms.map((_, i) => i));
+        selectedBookmark = 0; bookmarkAnchor = 0;
+        renderOutline(); status('已全選 ' + bms.length + ' 個書籤');
+      }
+      return;
+    }
     if (act === 'expand' || act === 'collapse') {
       bms.forEach(b => { b.collapsed = act === 'collapse'; }); renderOutline(); return;
     }
@@ -1903,6 +1916,12 @@ function renderOutline() {
       }
     });
     div.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        selectedBookmarks = new Set(bms.map((_, k) => k));
+        selectedBookmark = 0; bookmarkAnchor = 0;
+        renderOutline(); status('已全選 ' + bms.length + ' 個書籤'); return;
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         const picked = selectedBookmarks.has(i) ? [...selectedBookmarks] : [i];
@@ -7116,7 +7135,7 @@ Object.assign(actions, {
     status('偏好設定已儲存');
   },
   about: async () => {
-    await showModal('關於繁中 PDF 編輯器 v12.10.7',
+    await showModal('關於繁中 PDF 編輯器 v12.10.8',
       '<p>原創開發的離線 PDF 編輯器，繁體中文介面。</p>' +
       '<p class="hint">完整功能對照表請看 ZIP 裡的「功能對照表.txt」，逐項標示已完成／部分完成／未完成。' +
       'OCR 使用開源 Tesseract（繁中+英文），準確率可能低於商業引擎。AI 助理依需求不做。</p>');

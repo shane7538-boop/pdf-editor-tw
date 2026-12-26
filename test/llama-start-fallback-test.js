@@ -57,7 +57,7 @@ function makeManager(script) {
 }
 const baseOpts = {
   kind: 'llama', modelPath, serverPath, dir: tmp, port: 0,
-  healthTimeoutMs: 5000, pollMs: 20
+  healthTimeoutMs: 5000, pollMs: 20, gpus: []
 };
 
 (async () => {

@@ -4,6 +4,23 @@ let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++;
   console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? ' — ' + d : '')); };
 
+/* 深度選項：大綱/+1/+2/+3子層對應最大層級 0/1/2/3，舊值對應不遺失 */
+check('深度選項文字', C.DEPTH_MODES.outline.label === '大綱' &&
+  C.DEPTH_MODES.outline1.label === '大綱+1子層' &&
+  C.DEPTH_MODES.outline2.label === '大綱+2子層' &&
+  C.DEPTH_MODES.outline3.label === '大綱+3子層');
+check('深度選項層級上限', C.maxDepthOf('outline') === 0 &&
+  C.maxDepthOf('outline1') === 1 && C.maxDepthOf('outline2') === 2 &&
+  C.maxDepthOf('outline3') === 3);
+check('舊深度值對應', C.maxDepthOf('chapter') === 0 &&
+  C.maxDepthOf('section') === 1 && C.maxDepthOf('deep') === 3 &&
+  C.maxDepthOf('未知') === 1);
+check('提示詞層級上限跟選項走', C.buildMessages(
+  { depthMode: 'outline2', pageCount: 2, text: 'x' })[0].content
+  .includes('本次至多 2') && C.buildMessages(
+  { depthMode: 'outline', pageCount: 2, text: 'x' })[0].content
+  .includes('本次至多 0'));
+
 /* 候選預篩：大字與編號行入選，內文/頁碼行不入選 */
 const pagesLines = [
   { page: 0, lines: [
