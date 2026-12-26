@@ -331,7 +331,7 @@ function applyInferenceStatus(inf) {
       : '尚無已下載模型：到模型管理下載後，這裡就能選模型啟動。';
     if (st) st.textContent = llamaModels.length
       ? 'llama.cpp 尚未啟動：選好模型按「啟動 llama.cpp」，等就緒後即可總結/翻譯/對話。'
-      : '尚無已下載 GGUF 模型：到 AI 設定「AI / LLM」分類的模型管理搜尋/下載模型後回來啟動。';
+      : '尚無已下載 GGUF 模型：到上方 AI 功能列「AI 面板」群組的模型管理搜尋/下載模型後回來啟動。';
   }
 }
 window.addEventListener('model-inference-changed', (e) => {
@@ -374,7 +374,7 @@ $('#ai-engine').addEventListener('change', async (e) => {
 $('#ai-llama-start').addEventListener('click', async () => {
   const st = $('#ai-llama-status');
   const m = llamaModels[Number($('#ai-llama-model').value)];
-  if (!m) { if (st) st.textContent = '尚無已下載模型，請先到 AI 設定「AI / LLM」分類的模型管理下載 GGUF 模型。'; return; }
+  if (!m) { if (st) st.textContent = '尚無已下載模型，請先到上方 AI 功能列「AI 面板」群組的模型管理下載 GGUF 模型。'; return; }
   if (st) st.textContent = '啟動 llama.cpp 載入 ' + m.name + ' 中（大模型可能需數十秒）…';
   setAiCurrentModel(m.name, 'starting');
   try {
@@ -977,6 +977,12 @@ Object.assign(B.actions, {
     if (input) { input.scrollIntoView(); input.focus(); }
   },
   v10AiTabTranslate: () => { openAiPane(); showAiTab('translate'); },
+  /* wang 2026-12-26：偏好設定紅框「模型管理」也加到 AI 面板，不必進偏好設定 */
+  v10ModelManager: () => {
+    if (window.ModelManagerUI && window.ModelManagerUI.openPanel)
+      return window.ModelManagerUI.openPanel();
+    B.status('模型管理尚未載入，請稍候再試。');
+  },
   v10AiSettings: async () => {
     if (B.actions.prefs) await B.actions.prefs('ai');
     refreshPrivacyNote();
