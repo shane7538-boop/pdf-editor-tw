@@ -91,8 +91,12 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#side-outline .aibm-btn').click()`);
     check('選項對話框出現（深度/附加預設）', await waitFor(
       `!!document.querySelector('#aibm-depth-mode') &&
-       document.querySelector('#aibm-depth-mode').value==='section' &&
+       document.querySelector('#aibm-depth-mode').value==='outline1' &&
        document.querySelector('#aibm-mode').value==='append'`));
+    check('深度選項為大綱/+1/+2/+3子層', await js(
+      `[...document.querySelectorAll('#aibm-depth-mode option')]
+        .map(o=>o.value+':'+o.textContent).join('|')===
+       'outline:大綱|outline1:大綱+1子層（建議）|outline2:大綱+2子層|outline3:大綱+3子層'`));
     check('雲端隱私提示顯示', await js(
       `document.querySelector('#modal-body').textContent.includes('隱私提示')`));
     await js(`document.querySelector('#modal-ok').click()`);
