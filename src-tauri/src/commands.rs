@@ -64,7 +64,8 @@ pub async fn llm_chat(
             &cfg,
             &messages,
             Duration::from_secs(300),
-            |delta| {
+            // move：chat_cancellable 的回呼跑在 worker thread，須 'static
+            move |delta| {
                 let _ = on_delta.send(delta.to_string());
             },
             cancel_for_task,
