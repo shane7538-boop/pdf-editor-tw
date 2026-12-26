@@ -607,15 +607,69 @@ function quantTagOf(name) {
   const m = q.match(/Q4_K_M|Q8_0|Q6_K|Q5_K_M|Q4_K_S|IQ2_[A-Z]+|IQ3_[A-Z]+|BF16|F16|NVFP4/);
   return m ? m[0] : '';
 }
+/* 加速輔助檔配對檢查：必須與主模型同家族/版本，檔案不能太小（殘檔/不適用）。
+   例：Muse-Glimmer-1.5-30B 只能配 dflash-Muse-Glimmer-1.5-30B-*，
+   gemma4-E2B 只能配含 gemma4-e2b 的加速檔；其他家族一律不適用。 */
+const AUX_MIN_BYTES = 50 * 1024 * 1024;
+function familyKey(name) {
+  return String(name || '').split(/[\\/]/).pop().toLowerCase()
+    .replace(/\.gguf$/i, '')
+    .replace(/(^|[-_])(dflash\d*|mtp|mmproj|draft)(?=[-_]|$)/g, '$1')
+    .replace(/[-_](ud-)?(iq\d+(_[a-z]+)?|q\d+(_k(_[msl])?|_\d)?|bf16|f16|f32|nvfp4)(?=[-_.]|$)/gi, '')
+    .replace(/[-_]+/g, '-').replace(/^-|-$/g, '');
+}
+function auxApplicable(auxName, mainName, size) {
+  if (isAuxModel(mainName)) return { ok: false, reason: '主模型本身是輔助檔' };
+  if (size != null && size > 0 && size < AUX_MIN_BYTES)
+    return { ok: false, reason: '加速輔助檔太小（' + formatBytes(size) + '），疑似殘檔或不適用' };
+  const mk = familyKey(mainName), ak = familyKey(auxName);
+  if (!mk || !ak || !(ak === mk || ak.includes(mk) || mk.includes(ak)))
+    return { ok: false, reason: '加速檔與主模型家族/版本不對應（' + ak + ' ≠ ' + mk + '）' };
+  return { ok: true, reason: '' };
+}
+function classifyAux(files, mainName) {
+  const applicable = [], inapplicable = [];
+  for (const f of files || []) {
+    if (!isAuxModel(f.name) || !/\.gguf$/i.test(f.name)) continue;
+    const r = auxApplicable(f.name, mainName, f.size);
+    (r.ok ? applicable : inapplicable).push(Object.assign({}, f, { reason: r.reason }));
+  }
+  return { applicable, inapplicable };
+}
+/* 刪除不適用加速檔（僅限主模型同資料夾與 dflash/mtp 子資料夾內 .gguf） */
+function pruneInapplicableAux(modelPath) {
+  const dir = path.dirname(String(modelPath));
+  const mainName = path.basename(String(modelPath));
+  const removed = [], kept = [];
+  let otherMains = [];
+  try { otherMains = fs.readdirSync(dir).filter(n => /\.gguf$/i.test(n) && !isAuxModel(n) && n !== mainName); } catch (e) {}
+  const scan = (d, prefix) => {
+    let names = []; try { names = fs.readdirSync(d); } catch (e) { return; }
+    for (const n of names) {
+      const full = path.join(d, n);
+      let st; try { st = fs.statSync(full); } catch (e) { continue; }
+      if (st.isDirectory() && /^(dflash|mtp)$/i.test(n) && !prefix) { scan(full, n + '/'); continue; }
+      if (!st.isFile() || !isAuxModel(n) || isMmproj(n) || !/\.gguf$/i.test(n)) continue;
+      const r = auxApplicable(n, mainName, st.size);
+      if (r.ok) { kept.push(prefix + n); continue; }
+      /* 同資料夾其他主模型適用的加速檔不刪，只刪太小殘檔與無主模型對應者 */
+      if (st.size >= AUX_MIN_BYTES && otherMains.some(m => auxApplicable(n, m, st.size).ok)) { kept.push(prefix + n); continue; }
+      try { fs.unlinkSync(full); removed.push({ name: prefix + n, reason: r.reason }); } catch (e) {}
+    }
+  };
+  scan(dir, '');
+  return { removed, kept };
+}
 function pickAux(files, mainName, testFn, preferRe) {
   if (isAuxModel(mainName)) return null;
-  const cands = (files || []).filter(f => testFn(f.name) && /\.gguf$/i.test(f.name));
+  const cands = (files || []).filter(f => testFn(f.name) && /\.gguf$/i.test(f.name) &&
+    (isMmproj(f.name) || auxApplicable(f.name, mainName, f.size).ok));
   if (!cands.length) return null;
   const mq = quantTagOf(mainName);
   const score = f => (mq && quantTagOf(f.name) === mq ? 100 : 0) +
     (preferRe && preferRe.test(f.name) ? 50 : 0) +
     (String(f.name).includes('/') ? 0 : 10);
-  return cands.slice().sort((a,b)=>score(b)-score(a)||(a.size||0)-(b.size||0))[0];
+  return cands.slice().sort((a,b)=>score(b)-score(a)||(b.size||0)-(a.size||0))[0];
 }
 /* 從 repo 檔案清單找與主模型配對的 mmproj：同 repo 內 mmproj*.gguf，
    優先 f16/bf16，其次任一；找不到回 null（視覺不可用，須明確提示）。 */
@@ -637,7 +691,7 @@ function siblingAux(modelPath, testFn, preferRe) {
       try {
         for (const n of fs.readdirSync(path.join(dir, sub))) {
           if (testFn(n) && /\.gguf$/i.test(n))
-            names.push({ name: sub + '/' + n, path: path.join(dir, sub, n), size: 0 });
+            names.push({ name: sub + '/' + n, path: path.join(dir, sub, n), size: (() => { try { return fs.statSync(path.join(dir, sub, n)).size; } catch(e){ return 0; } })() });
         }
       } catch (e) { /* 無子資料夾 */ }
     }
@@ -655,20 +709,18 @@ function findMtpPair(files, mainName) { return pickAux(files, mainName, isMtpAux
 function buildLlamaArgs(modelPath, port, mmprojPath, deviceOpts, draftPath) {
   const args = ['--model', String(modelPath), '--host', '127.0.0.1',
     '--port', String(parseInt(port, 10) || LLAMA_DEFAULT_PORT)];
-  const mm = mmprojPath === false ? ''
-    : (typeof mmprojPath === 'string' && mmprojPath) ? mmprojPath : siblingMmproj(modelPath);
+  /* 視覺/加速模型由使用者自行挑選，不自動配對：未選（null/false）就不帶入 */
+  const mm = (typeof mmprojPath === 'string' && mmprojPath) ? mmprojPath : '';
   if (mm && !isAuxModel(modelPath)) args.push('--mmproj', String(mm));
   /* DFlash 輔助檔自動配對加速：同資料夾有 dflash 就帶入推測解碼。
      draftPath=false 明確停用（啟動失敗退回時用）。 */
-  const draft = draftPath === false ? ''
-    : (typeof draftPath === 'string' && draftPath) ? draftPath
-    : (siblingDflash(modelPath) || siblingMtp(modelPath));
+  const draft = (typeof draftPath === 'string' && draftPath && draftPath !== '__builtin__') ? draftPath : '';
   if (!isAuxModel(modelPath) && draft) {
     args.push('--model-draft', String(draft),
       '--spec-type', isMtpAux(draft) ? 'draft-mtp' : 'draft-dflash',
       '--spec-draft-n-max', '15',
       '--spec-draft-ngl', deviceOpts && deviceOpts.device === 'gpu' ? '999' : '0');
-  } else if (!isAuxModel(modelPath) && draftPath !== false && hasBuiltinMtp(modelPath)) {
+  } else if (!isAuxModel(modelPath) && draftPath === '__builtin__' && hasBuiltinMtp(modelPath)) {
     /* 內建 MTP head：不需輔助檔，啟動自動啟用推測解碼 */
     args.push('--spec-type', 'draft-mtp', '--spec-draft-n-max', '15');
   }
@@ -1386,7 +1438,7 @@ function createInferenceManager(deps) {
         port = await findFreePort(0);
         continue;
       }
-      const args = buildLlamaArgs(modelPath, port, opts.noMmproj ? false : null, dev, opts.noDflash ? false : null);
+      const args = buildLlamaArgs(modelPath, port, opts.noMmproj ? false : (opts.mmprojPath || null), dev, opts.noDflash ? false : (opts.draftPath || null));
       const usedMmproj = args.includes('--mmproj');
       const usedDflash = args.includes('--model-draft') || args.includes('draft-mtp');
       const auxName = flag => { const i = args.indexOf(flag); return i >= 0 ? path.basename(args[i+1]) : ''; };
@@ -1593,7 +1645,7 @@ module.exports = {
   llamaRuntimeDir, llamaRuntimeServerPath, llamaRuntimeInfo,
   bundledLlamaDirs, bundledLlamaServerPath, findFreePort, isPortInUseLog,
   installLlamaRuntime, extractRuntimeZip, isRuntimeEntry, buildLlamaArgs,
-  isMmproj, isDflash, isMtpAux, hasBuiltinMtp, isAuxModel, findMmprojPair, findDflashPair, findMtpPair, siblingMmproj, siblingDflash, siblingMtp,
+  isMmproj, isDflash, isMtpAux, hasBuiltinMtp, isAuxModel, findMmprojPair, findDflashPair, findMtpPair, siblingMmproj, siblingDflash, siblingMtp, familyKey, auxApplicable, classifyAux, pruneInapplicableAux, AUX_MIN_BYTES,
   createInferenceManager, defaultInference, describeLlamaExit, systemSpecs,
   LLAMA_CORE_FILES, checkLlamaServerFiles, llamaFilesError,
   VC_REDIST_URL: LlmCore.VC_REDIST_URL
