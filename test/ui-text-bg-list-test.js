@@ -123,7 +123,8 @@ app.whenReady().then(async () => {
     const bgNone = await ev(`(()=>{document.querySelector('.te-bg-none').click();
       return {bg:getComputedStyle(document.querySelector('.te-wrap')).backgroundColor,
         active:document.querySelector('.te-bg-none').classList.contains('active')};})()`);
-    check('透明背景隨選即時', bgNone.bg === 'rgba(0, 0, 0, 0)' && bgNone.active,
+    // 編輯期間不透明遮蓋原文防雙影（wang 12:53），透明只影響存檔 bg
+    check('透明背景隨選即時（編輯中遮蓋不透）', bgNone.bg !== 'rgba(0, 0, 0, 0)' && bgNone.active,
       JSON.stringify(bgNone));
     await ev(`(()=>{const i=document.querySelector('.te-bg');
       i.value='#c8e6c9'; i.dispatchEvent(new Event('input',{bubbles:true}));
@@ -158,7 +159,7 @@ app.whenReady().then(async () => {
       document.querySelector('.te-done').click();
       return {has,bg};})()`);
     await sleep(400);
-    check('覆蓋改字可透明背景', coverBg.has && coverBg.bg === 'rgba(0, 0, 0, 0)',
+    check('覆蓋改字可透明背景（編輯中遮蓋不透）', coverBg.has && coverBg.bg !== 'rgba(0, 0, 0, 0)',
       JSON.stringify(coverBg));
     /* 存檔重開：譯文保留、舊英文真移除、背景色矩形在內容流 */
     const out = await ev(`(async()=>{

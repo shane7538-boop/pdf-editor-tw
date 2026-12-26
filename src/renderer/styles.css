@@ -281,6 +281,13 @@ body.dark .rb-sm .ic{color:#b9c9dc}
 #doctab-new{border:1px solid transparent;background:transparent;padding:4px 6px;border-radius:4px;
   color:var(--muted);display:inline-flex;margin-bottom:2px}
 #doctab-new:hover{background:var(--btn-hover)}
+#doctab-bar{position:relative}
+#doctab-new{flex:none;font-size:16px;line-height:1;min-width:28px;min-height:26px;justify-content:center;color:var(--text)}
+#doctab-new-menu{position:absolute;z-index:90;top:100%;left:8px;display:flex;flex-direction:column;min-width:170px;padding:4px;background:var(--card);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#doctab-new-menu[hidden]{display:none}
+#doctab-new-menu button{border:none;background:transparent;color:var(--text);text-align:left;padding:8px 10px;border-radius:5px;font-size:13px;cursor:pointer}
+#doctab-new-menu button:hover,#doctab-new-menu button:focus{background:var(--btn-hover)}
+.te-edit-cover{position:absolute;z-index:29;pointer-events:none}
 
 /* 左窗格：圖示列 + 窗格 */
 #sidebar{width:auto;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:row;flex:none}
