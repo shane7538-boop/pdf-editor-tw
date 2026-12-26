@@ -1,3 +1,8 @@
+//! Tauri commands：原 Electron main/IPC 的等效實作 + LLM + Rust 核心。
+//! 前端經 src/renderer/bridge.js 對映 window.api 介面，操作方式不變。
+//! v12 全功能支援：Office/網頁轉 PDF、OCR、簽章驗證、TSA、掃描器、
+//! 監看資料夾（list_dir 輪詢）皆有 Rust command 或前端等效實作
+//! （加密/簽章/OCR WASM 在 bridge.js），全部功能可用。
 
 /// 安靜運行，不彈 CMD 視窗（CREATE_NO_WINDOW）
 fn no_window_command(prog: &str) -> std::process::Command {
@@ -6,11 +11,6 @@ fn no_window_command(prog: &str) -> std::process::Command {
     { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000); }
     c
 }
-//! Tauri commands：原 Electron main/IPC 的等效實作 + LLM + Rust 核心。
-//! 前端經 src/renderer/bridge.js 對映 window.api 介面，操作方式不變。
-//! v12 全功能支援：Office/網頁轉 PDF、OCR、簽章驗證、TSA、掃描器、
-//! 監看資料夾（list_dir 輪詢）皆有 Rust command 或前端等效實作
-//! （加密/簽章/OCR WASM 在 bridge.js），全部功能可用。
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use pdf_editor_core_lib::{llm, models, ocr, office, ops, protect, scanner, util, web};

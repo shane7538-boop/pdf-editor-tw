@@ -10,8 +10,11 @@ const check = (n, ok, d) => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 
 
 (async () => {
   const keys = V8.PREF_CATEGORIES.flatMap(c => c.settings.map(s => s.key));
-  ['uiLanguage', 'colorIntent', 'fallbackFont'].forEach(k =>
+  ['colorIntent', 'fallbackFont'].forEach(k =>
     check('已移除假選項 ' + k, !keys.includes(k)));
+  // uiLanguage 已實作（繁中/英文/俄文），守它存在且選項正確
+  const uiLang = V8.PREF_CATEGORIES.flatMap(c => c.settings).find(s => s.key === 'uiLanguage');
+  check('uiLanguage 已實作', !!uiLang && uiLang.options.map(o => o[0]).join(',') === 'system,zh-Hant,en,ru');
   check('encryptMethod 有 AES-128 選項',
     JSON.stringify(V8.PREF_CATEGORIES).includes('AES-128'));
   // helpers
