@@ -126,7 +126,7 @@ for (const name of ['index.html', 'app.js']) {
   const t = fs.readFileSync(path.join(out, name), 'utf8');
   if (!t.includes('v' + pkgVersion))
     throw new Error('dist-tauri/' + name + ' 版號字串不是 v' + pkgVersion + '（舊前端？請確認 src/renderer 已更新）');
-  const stale = [...t.matchAll(/繁中 PDF 編輯器 v(\d+\.\d+\.\d+)/g)].map(m => m[1])
+  const stale = [...t.matchAll(/(?:PWD-Editor|繁中 PDF 編輯器) v(\d+\.\d+\.\d+)/g)].map(m => m[1])
     .filter(v => v !== pkgVersion);
   if (stale.length)
     throw new Error('dist-tauri/' + name + ' 殘留舊版號字串 v' + stale[0] + '（應為 v' + pkgVersion + '）');
