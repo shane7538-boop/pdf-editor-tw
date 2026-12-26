@@ -3476,7 +3476,14 @@ async function finishSnapshot(out, label) {
     await window.api.clipboardImage(dataUrl);
     status(label + '快照已複製到剪貼簿，可直接貼上（Ctrl+V）');
   } catch (e) {
-    status('快照複製到剪貼簿失敗：' + ((e && e.message) || String(e)));
+    // 剪貼簿寫入失敗不要靜默沒作用：改存 PNG 檔讓使用者至少拿到圖片
+    try {
+      const saved = await window.api.saveFile(dataUrlToBytes(dataUrl), '快照.png');
+      status(saved ? '剪貼簿失敗，已改存圖片：' + saved
+        : '快照複製到剪貼簿失敗：' + ((e && e.message) || String(e)));
+    } catch (e2) {
+      status('快照複製到剪貼簿失敗：' + ((e && e.message) || String(e)));
+    }
   }
 }
 function compositeAnns(canvas, pageIdx, renderScale) {

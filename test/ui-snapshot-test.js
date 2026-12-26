@@ -114,8 +114,21 @@ app.whenReady().then(async () => {
     '框選快照完不跳儲存對話框');
   // 整頁快照：選單項目 -> 剪貼簿收到整頁 PNG（尺寸為頁面 2 倍）
   clipImage = null;
-  await js(`document.querySelector('.split-item[data-act="snapshotPage"]').click()`);
+  // 真實滑鼠：開快照下拉 -> 點整頁快照（wang 實機回報沒作用，勿只用程式化 click）
+  const arrowR = await js(`(()=>{const b=document.querySelector('[data-panel=home] .split-arrow');
+    const r=b.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+  win.webContents.sendInputEvent({type:'mouseDown',x:Math.round(arrowR.x),y:Math.round(arrowR.y),button:'left',clickCount:1});
+  win.webContents.sendInputEvent({type:'mouseUp',x:Math.round(arrowR.x),y:Math.round(arrowR.y),button:'left',clickCount:1});
+  await sleep(500);
+  const itemR = await js(`(()=>{const b=document.querySelector('.split-item[data-act="snapshotPage"]');
+    const r=b.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2,
+      hidden:b.closest('.split-menu').hidden}})()`);
+  ok(!itemR.hidden, '快照下拉選單開啟');
+  win.webContents.sendInputEvent({type:'mouseDown',x:Math.round(itemR.x),y:Math.round(itemR.y),button:'left',clickCount:1});
+  win.webContents.sendInputEvent({type:'mouseUp',x:Math.round(itemR.x),y:Math.round(itemR.y),button:'left',clickCount:1});
   await sleep(1500);
+  const snapStatus = await js(`document.getElementById('status-msg').textContent`);
+  ok(/整頁.*快照已複製/.test(snapStatus), '整頁快照狀態列回報成功：' + snapStatus);
   ok(!!clipImage && clipImage.startsWith('data:image/png'), '整頁快照 PNG 進剪貼簿');
   ok(await js(`document.getElementById('modal-back').hidden`),
     '整頁快照完不跳儲存對話框');

@@ -239,6 +239,29 @@ pub fn list_dir(path: &str) -> Result<Value, String> {
     Ok(json!(entries))
 }
 
+/// RGBA（上到下）轉 Windows CF_DIB（BITMAPINFOHEADER + BGRA，負高度 top-down）。
+/// 整頁快照剪貼簿走原生路徑，避免 WebView2 navigator.clipboard 在
+/// 長時間渲染後因使用者啟用逾時/權限而靜默失敗（wang 實機：整頁快照沒作用）。
+pub fn rgba_to_dib(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    if width == 0 || height == 0 { return Err("圖片尺寸為 0".into()); }
+    let need = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4))
+        .ok_or("圖片尺寸過大")?;
+    if rgba.len() < need { return Err("RGBA 資料不足".into()); }
+    let mut dib = Vec::with_capacity(40 + need);
+    dib.extend_from_slice(&40u32.to_le_bytes());
+    dib.extend_from_slice(&(width as i32).to_le_bytes());
+    dib.extend_from_slice(&(-(height as i32)).to_le_bytes());
+    dib.extend_from_slice(&1u16.to_le_bytes());
+    dib.extend_from_slice(&32u16.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    dib.extend_from_slice(&(need as u32).to_le_bytes());
+    dib.extend_from_slice(&[0u8; 16]);
+    for px in rgba[..need].chunks_exact(4) {
+        dib.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    }
+    Ok(dib)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,6 +285,16 @@ mod tests {
         if cfg!(unix) {
             assert!(find_program("PDF_EDITOR_TEST_PROG_X", &["sh"], &[]).is_some());
         }
+    }
+
+    #[test]
+    fn rgba_to_dib_layout() {
+        let dib = rgba_to_dib(2, 1, &[255, 0, 0, 255, 0, 0, 255, 128]).unwrap();
+        assert_eq!(dib.len(), 40 + 8);
+        assert_eq!(&dib[40..44], &[0, 0, 255, 255]); // BGRA 紅
+        assert_eq!(&dib[44..48], &[255, 0, 0, 128]); // BGRA 藍
+        assert_eq!(i32::from_le_bytes(dib[8..12].try_into().unwrap()), -1);
+        assert!(rgba_to_dib(2, 2, &[0; 4]).is_err());
     }
 
     #[test]

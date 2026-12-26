@@ -842,3 +842,53 @@ pub async fn model_runtime_install(
     .await
     .map_err(|e| format!("llama-server 下載工作失敗：{}", e))?
 }
+
+/// 整頁/框選快照原生剪貼簿（Windows CF_DIB）。
+/// WebView2 的 navigator.clipboard.write 在整頁渲染（耗時）後常因
+/// 使用者啟用逾時或權限被拒而失敗，畫面看起來就是「按了沒作用」；
+/// 改由 Rust 直接寫系統剪貼簿，前端失敗時再退回 Web API。
+#[tauri::command]
+pub fn clipboard_write_image_rgba(width: u32, height: u32, rgba_base64: String) -> Result<bool, String> {
+    let rgba = STANDARD.decode(rgba_base64.as_bytes()).map_err(|e| e.to_string())?;
+    let dib = util::rgba_to_dib(width, height, &rgba)?;
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        #[link(name = "user32")]
+        extern "system" {
+            fn OpenClipboard(hwnd: *mut c_void) -> i32;
+            fn EmptyClipboard() -> i32;
+            fn SetClipboardData(format: u32, mem: *mut c_void) -> *mut c_void;
+            fn CloseClipboard() -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
+            fn GlobalLock(mem: *mut c_void) -> *mut c_void;
+            fn GlobalUnlock(mem: *mut c_void) -> i32;
+            fn GlobalFree(mem: *mut c_void) -> *mut c_void;
+        }
+        unsafe {
+            let mem = GlobalAlloc(0x0002, dib.len()); // GMEM_MOVEABLE
+            if mem.is_null() { return Err("剪貼簿記憶體配置失敗".into()); }
+            let dst = GlobalLock(mem);
+            if dst.is_null() { GlobalFree(mem); return Err("剪貼簿記憶體鎖定失敗".into()); }
+            std::ptr::copy_nonoverlapping(dib.as_ptr(), dst as *mut u8, dib.len());
+            GlobalUnlock(mem);
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                GlobalFree(mem);
+                return Err("無法開啟系統剪貼簿（可能被其他程式占用）".into());
+            }
+            EmptyClipboard();
+            let ok = !SetClipboardData(8, mem).is_null(); // CF_DIB，成功後所有權歸系統
+            CloseClipboard();
+            if !ok { GlobalFree(mem); return Err("寫入系統剪貼簿失敗".into()); }
+        }
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dib;
+        Err("原生剪貼簿僅支援 Windows".into())
+    }
+}
