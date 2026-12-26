@@ -1136,6 +1136,7 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 #modal.modal-wide #modal-body{flex:1 1 auto;min-height:0;max-height:none;overflow:hidden}
 #modal.modal-wide #modal-btns{flex:none}
 #modal.modal-resizable{position:relative;min-width:min(720px,98vw);min-height:min(520px,96vh)}
+#modal.modal-resizable{position:relative;min-width:min(var(--modal-min-w,720px),98vw);min-height:min(var(--modal-min-h,520px),96vh)}
 .modal-resize-handle{position:absolute;z-index:5;touch-action:none}
 .modal-resize-handle.handle-e{top:0;right:-4px;width:10px;height:100%;cursor:ew-resize}
 .modal-resize-handle.handle-s{left:0;bottom:-4px;width:100%;height:10px;cursor:ns-resize}
@@ -1225,3 +1226,17 @@ input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
 .stamp-lib .stamp-cat:first-of-type{margin-top:4px}
 .callout-style-btn.active{border-color:var(--accent,#2f6fed);
   box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#2f6fed) 35%,transparent)}
+/* #159 AI 智能書籤預覽：寬版可縮放視窗，名稱欄彈性伸縮，
+   頁碼/階層固定寬度不與名稱重疊；視窗變窄時頁碼/階層整組換行 */
+.aibm-preview{display:flex;flex-direction:column;height:100%;min-height:0}
+.aibm-preview>.hint{flex:none}
+.aibm-list{flex:1 1 auto;min-height:0;overflow:auto;padding-right:2px}
+#modal .ai-bm-row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;
+  margin:6px 0;box-sizing:border-box;max-width:100%}
+#modal .ai-bm-row label{width:auto;flex:none;display:inline-flex;
+  align-items:center;gap:6px;white-space:nowrap}
+#modal .ai-bm-row .aibm-title-wrap{flex:1 1 280px;min-width:0}
+#modal .ai-bm-row .aibm-title{flex:1 1 auto;min-width:0;width:auto}
+#modal .ai-bm-row .aibm-page{width:64px;flex:none}
+#modal .ai-bm-row .aibm-depth{flex:none}
+#modal .ai-bm-row .aibm-pick{flex:none}

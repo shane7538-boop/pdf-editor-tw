@@ -47,16 +47,19 @@ function previewHTML(items, mode, info) {
     const opts = [0, 1, 2, 3].map(d =>
       '<option value="' + d + '"' + (d === b.depth ? ' selected' : '') +
       '>第 ' + (d + 1) + ' 層</option>').join('');
+    /* #159：名稱欄彈性伸縮吃滿剩餘寬度（長標題完整可編輯），
+       頁碼/階層固定不重疊；版面規則在 styles.css .ai-bm-row */
     return '<div class="row ai-bm-row" data-i="' + i +
-      '" style="gap:6px;align-items:center;flex-wrap:wrap;margin-left:' +
-      (b.depth * 18) + 'px">' +
+      '" style="margin-left:' + (b.depth * 18) + 'px">' +
       '<input type="checkbox" class="aibm-pick" data-i="' + i + '"' +
-      (b.verified ? ' checked' : '') + '>' +
-      '<label>書籤名稱 <input type="text" class="aibm-title" data-i="' + i +
-      '" value="' + B.escapeAttr(b.title) + '" style="width:180px"></label>' +
+      (b.verified ? ' checked' : '') + ' aria-label="套用此書籤">' +
+      '<label class="aibm-title-wrap">書籤名稱 ' +
+      '<input type="text" class="aibm-title" data-i="' + i +
+      '" value="' + B.escapeAttr(b.title) +
+      '" title="' + B.escapeAttr(b.title) + '"></label>' +
       '<label>第 <input type="number" class="aibm-page" data-i="' + i +
       '" value="' + (b.page + 1) + '" min="1" max="' + B.pages.length +
-      '" style="width:64px"> 頁</label>' +
+      '"> 頁</label>' +
       '<label>階層 <select class="aibm-depth" data-i="' + i + '">' + opts +
       '</select></label>' +
       (b.verified ? '' :
@@ -78,12 +81,13 @@ function previewHTML(items, mode, info) {
   const unverified = items.filter(b => !b.verified).length;
   if (unverified)
     notes.push(unverified + ' 項標題在該頁核對不到，已預設不勾選，請自行確認。');
-  return '<p class="hint">AI 產生 ' + items.length + ' 個書籤，勾選要套用的，' +
+  return '<div class="aibm-preview">' +
+    '<p class="hint">AI 產生 ' + items.length + ' 個書籤，勾選要套用的，' +
     '可改名、改頁碼、調階層。套用方式：' +
     (mode === 'replace' ? '取代全部現有書籤' : '附加到現有書籤') +
-    '，套用後可按復原整批退回。</p>' +
+    '，套用後可按復原整批退回。視窗右邊/下邊/右下角可拖曳縮放。</p>' +
     (notes.length ? '<p class="hint">' + notes.map(esc).join('<br>') + '</p>' : '') +
-    '<div style="max-height:46vh;overflow:auto">' + rows + '</div>';
+    '<div class="aibm-list">' + rows + '</div></div>';
 }
 
 async function openAiBookmarks() {
@@ -143,8 +147,11 @@ async function openAiBookmarks() {
 
     /* 預覽迴圈：內容有誤可修正再確認，不遺失預覽 */
     for (;;) {
+      /* #159：預覽視窗寬版＋可拖曳縮放並記住大小 */
       const ok = await B.showModal('AI 智能書籤預覽',
-        previewHTML(items, mode, info), '套用勾選的書籤');
+        previewHTML(items, mode, info), '套用勾選的書籤',
+        { wide: true, resizable: { storageKey: 'aiBookmarkPreviewSize',
+          minW: 640, minH: 420, defaultW: 960, defaultH: 640 } });
       if (!ok) { B.status('已取消，未套用 AI 書籤'); return; }
       const picks = [...document.querySelectorAll('.aibm-pick')]
         .filter(c => c.checked).map(c => {
