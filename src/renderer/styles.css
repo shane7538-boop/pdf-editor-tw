@@ -200,6 +200,7 @@ body.dark{
   padding:6px 8px;border-radius:3px;font-size:13px;color:var(--text)}
 .ql-item:hover,.ql-item.sel{background:var(--btn-hover)}
 .ql-item .ql-tab{margin-left:auto;color:var(--muted);font-size:11.5px}
+#ui-lang-quick{height:26px;font-size:12.5px;border-radius:3px;padding:2px 4px;background:var(--card);color:var(--text);border:1px solid var(--btn-border)}
 #win-controls{width:8px}
 
 /* Ribbon 分頁 */

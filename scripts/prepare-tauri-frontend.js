@@ -51,7 +51,7 @@ for (const name of fs.readdirSync(rendererDir)) {
 /* src/ 共用核心（renderer 以 <script src="../x.js"> 載入者） */
 const coreFiles = ['content-rewrite.js', 'barcode.js', 'v8-core.js', 'v9-core.js',
   'llm-core.js', 'image-core.js', 'engine.js', 'export-core.js', 'core2.js', 'core3.js',
-  'v6-core.js', 'v7-core.js', 'dxf-core.js', 'print-core.js', 'callout-core.js', 'stamp-core.js', 'search-core.js', 'agent-core.js', 'ai-bookmark-core.js'];
+  'v6-core.js', 'v7-core.js', 'dxf-core.js', 'print-core.js', 'callout-core.js', 'stamp-core.js', 'search-core.js', 'agent-core.js', 'ai-bookmark-core.js', 'i18n-core.js'];
 for (const name of coreFiles)
   copyFile(path.join(root, 'src', name), path.join(out, 'lib', name));
 
@@ -102,6 +102,24 @@ for (const m of html.matchAll(/<script[^>]+src="([^"]+)"/g)) {
   if (!fs.existsSync(path.join(out, m[1]))) missing.push(m[1]);
 }
 if (missing.length) throw new Error('dist-tauri 缺少 script：' + missing.join(', '));
+/* #154 回歸 gate：動態載入的 lib/*.js（例如 v8.js 載入 lib/i18n-core.js）
+   不在 index.html script 標籤裡，漏複製會靜默 404、功能無聲失效。
+   掃描 dist 頂層與 lib/ 內所有 js/html 引用的 lib/*.js，缺檔直接失敗。 */
+const libMissing = new Set();
+function scanLibRefs(rel) {
+  const t = fs.readFileSync(path.join(out, rel), 'utf8');
+  for (const m of t.matchAll(/['"(=]\s*(lib\/[a-z0-9-]+\.js)/g)) {
+    if (!fs.existsSync(path.join(out, m[1]))) libMissing.add(m[1] + '（引自 ' + rel + '）');
+  }
+}
+for (const name of fs.readdirSync(out)) {
+  if (/\.(js|html)$/.test(name) && name !== 'acad-ts.min.js') scanLibRefs(name);
+}
+for (const name of fs.readdirSync(path.join(out, 'lib'))) {
+  if (/\.js$/.test(name)) scanLibRefs(path.join('lib', name));
+}
+if (libMissing.size)
+  throw new Error('dist-tauri 缺少 lib 引用檔案：' + [...libMissing].join(', '));
 /* 打包驗證（啟動 gate）：dist 不得殘留 node_modules 路徑或裸 import
    （v12.9.0 裸 vendor-libs import 導致 app.js 整支載入失敗、開不了檔；
    單/雙引號、靜態 from、side-effect import、動態 import() 都要攔，
@@ -143,4 +161,4 @@ const llamaExe = path.join(root, 'vendor', 'llama.cpp', 'llama-server.exe');
 if (!fs.existsSync(llamaExe))
   console.warn('警告：vendor/llama.cpp/llama-server.exe 不存在，打包前請先跑 node scripts/fetch-llama-server.js');
 console.log('Tauri 前端已組裝到 dist-tauri/（v' + pkgVersion +
-  '，script 引用全部存在、無裸 import/node_modules 殘留）');
+  '，script 與 lib 引用全部存在、無裸 import/node_modules 殘留）');

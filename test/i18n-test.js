@@ -45,4 +45,22 @@ for (const z of mainStrings) {
   ok(base in I.DICT.en, 'en main string: ' + z);
   ok(base in I.DICT.ru, 'ru main string: ' + z);
 }
+// #154 回歸：Tauri 打包必須複製 i18n-core.js，否則 Windows 版選 English
+// 字典載入 404、介面靜默不切換（Electron 直接跑 src/ 測不出來）。
+const prepare = fs.readFileSync(
+  path.join(__dirname, '..', 'scripts/prepare-tauri-frontend.js'), 'utf8')
+  .replace(/\r\n/g, '\n');
+const coreList = prepare.match(/const coreFiles = \[([\s\S]*?)\];/);
+ok(!!coreList, 'prepare coreFiles list exists');
+const coreFiles = new Set([...coreList[1].matchAll(/'([a-z0-9-]+\.js)'/g)].map(m => m[1]));
+ok(coreFiles.has('i18n-core.js'), 'prepare coreFiles includes i18n-core.js (#154)');
+ok(prepare.includes('libMissing'), 'prepare has dist lib missing gate (#154)');
+// renderer 以 ../<core>.js 引用的每個核心檔都必須在打包清單內
+const rendererDir = path.join(__dirname, '..', 'src/renderer');
+for (const name of fs.readdirSync(rendererDir)) {
+  if (!/\.(js|html)$/.test(name)) continue;
+  const text = fs.readFileSync(path.join(rendererDir, name), 'utf8');
+  for (const m of text.matchAll(/\.\.\/([a-z0-9-]+\.js)/g))
+    ok(coreFiles.has(m[1]), `prepare packs ../${m[1]} referenced by ${name}`);
+}
 console.log(`i18n-test: ${n} passed, 0 failed`);
