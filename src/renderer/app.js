@@ -3608,11 +3608,19 @@ async function finishSnapshot(out, label) {
     }
   }
 }
-function compositeAnns(canvas, pageIdx, renderScale) {
+async function compositeAnns(canvas, pageIdx, renderScale) {
   const annCanvas = document.createElement('canvas');
   annCanvas.width = canvas.width; annCanvas.height = canvas.height;
-  annCanvas.style.width = (canvas.width / renderScale) + 'px';
-  annCanvas.style.height = (canvas.height / renderScale) + 'px';
+  /* style 尺寸必須等於像素尺寸：drawAnnsToCanvas 會以
+     canvas.width/style.width 推算 dpr，再乘上已含 renderScale 的座標。
+     舊版 style 除以 renderScale 使 dpr=renderScale，註解與貼上圖片
+     被雙重放大，空白頁快照只剩局部、其餘被裁切（wang 實機工作流）。 */
+  annCanvas.style.width = canvas.width + 'px';
+  annCanvas.style.height = canvas.height + 'px';
+  // 圖片型註解先載入完成再合成，剛貼上就快照也不可缺圖
+  const imageUrls = (pages[pageIdx] && pages[pageIdx].anns || [])
+    .map(a => a && a.dataUrl).filter(Boolean);
+  await Promise.all(imageUrls.map(u => loadImage(u).catch(() => null)));
   const keepSel = selectedId; selectedId = null; // 快照不畫選取框
   try { drawAnnsToCanvas(annCanvas, pageIdx, renderScale); }
   finally { selectedId = keepSel; }
@@ -3628,7 +3636,7 @@ async function snapshotRectInner(rect) {
   // 放大檢視時舊版 scale*2 會產出巨大圖片，貼上後看起來被放大裁切
   const renderScale = 2;
   const { canvas } = await renderPageToCanvas(curPage(), renderScale);
-  compositeAnns(canvas, current, renderScale);
+  await compositeAnns(canvas, current, renderScale);
   const ratio = renderScale / Math.max(scale, 0.01);
   const c1 = pdfToView(rect.x, rect.y + rect.h), c2 = pdfToView(rect.x + rect.w, rect.y);
   let sx = Math.min(c1[0], c2[0]) * ratio, sy = Math.min(c1[1], c2[1]) * ratio;
@@ -3648,7 +3656,7 @@ async function snapshotWholePage() {
   try {
     const renderScale = 2; // 整頁固定 2 倍，含註解
     const { canvas } = await renderPageToCanvas(curPage(), renderScale);
-    compositeAnns(canvas, current, renderScale);
+    await compositeAnns(canvas, current, renderScale);
     await finishSnapshot(canvas, '整頁（第 ' + (current + 1) + ' 頁）');
   } catch (e) { status('整頁快照失敗：' + ((e && e.message) || String(e))); }
 }
@@ -5451,12 +5459,13 @@ function pageDimsOf(pi) {
     curDims || { w: 595, h: 842 };
 }
 /* 圖片完整落在頁面內：寬高都限 80% 頁面、等比例縮小，位置夾限不超出頁邊。
-   整頁快照貼上時舊版只限寬 320、高不設限且中心貼上，上下超出頁面被裁切。 */
+   不再任意限寬 320pt：大框/整頁快照與電腦截圖貼回時會被縮得過小，
+   看起來尺寸不正確；實際上限由頁面與目前可見區決定。 */
 function fitImageInPage(nw, nh, dims, cx, cy, vis) {
   nw = nw || 320; nh = nh || 240;
   /* vis：目前可見區（PDF 座標）。放大檢視時只夾頁面不夠，
      圖片比畫面大，上下/左右超出可見區看起來被裁切（wang 實機回報）。 */
-  const limits = [320 / nw, (dims.w * 0.8) / nw, (dims.h * 0.8) / nh, 1];
+  const limits = [(dims.w * 0.8) / nw, (dims.h * 0.8) / nh, 1];
   if (vis && vis.w > 10 && vis.h > 10) limits.push((vis.w * 0.9) / nw, (vis.h * 0.9) / nh);
   const scaleF = Math.min(...limits);
   const w = Math.max(1, nw * scaleF), h = Math.max(1, nh * scaleF);
@@ -7248,7 +7257,7 @@ Object.assign(actions, {
     status('偏好設定已儲存');
   },
   about: async () => {
-    await showModal('關於 PWD-Editor v12.10.19',
+    await showModal('關於 PWD-Editor v12.10.20',
       '<p>PWD-Editor（PingtungWanDan PDF Editor），原創開發的離線 PDF 編輯器，繁體中文介面。</p>' +
       '<p class="hint">完整功能對照表請看 ZIP 裡的「功能對照表.txt」，逐項標示已完成／部分完成／未完成。' +
       'OCR 使用開源 Tesseract（繁中+英文），準確率可能低於商業引擎。AI 助理依需求不做。</p>');
