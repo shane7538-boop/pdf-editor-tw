@@ -94,9 +94,58 @@ app.whenReady().then(async () => {
   check('切俄文後對話框俄文',
     await js(`document.querySelector('#modal-title').textContent`) === 'Параметры',
     await js(`document.querySelector('#modal-title').textContent`));
-  await setLang('zh-Hant');
+  // #154 全面覆蓋掃描（wang 截圖漏譯）：切英文/俄文後全介面文字節點與
+  // title/placeholder/aria-label 不得殘留中文（語言本名 🇹🇼 繁體中文除外）。
+  // 掃描範圍含功能列、左側窗格、AI 面板、偏好設定、模型管理、檔案後台。
+  const scanCjk = `(() => {
+    const out = new Set();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const t = walker.currentNode.nodeValue.trim();
+      if (/[\\u4e00-\\u9fff]/.test(t) && t !== '🇹🇼 繁體中文') out.add(t);
+    }
+    document.querySelectorAll('[title],[placeholder],[aria-label]').forEach(el => {
+      ['title','placeholder','aria-label'].forEach(a => {
+        const v = el.getAttribute(a);
+        if (v && /[\\u4e00-\\u9fff]/.test(v)) out.add(a + ': ' + v);
+      });
+    });
+    return [...out];
+  })()`;
+  const scanCheck = async label => {
+    const left = await js(scanCjk);
+    check(label, left.length === 0, left.slice(0, 8).join(' | '));
+  };
+  await setLang('en');
+  await scanCheck('英文全介面無中文殘留（主介面+偏好）');
+  await js(`document.querySelector('#modal-cancel')?.click()`);
+  await sleep(300);
+  await js(`document.querySelector('[data-side="ai"]')?.click()`);
+  await sleep(500);
+  for (const tab of ['model', 'summary', 'chat', 'agent', 'translate']) {
+    await js(`document.querySelector('[data-ai-tab="${tab}"]')?.click()`);
+    await sleep(300);
+    await scanCheck('英文 AI 面板 ' + tab + ' 無中文殘留');
+  }
+  await js(`void window.V8Layer.openPrefs('ai')`);
+  await sleep(500);
+  await js(`document.querySelector('#mm-open-btn')?.click()`);
+  await sleep(1000);
+  await scanCheck('英文模型管理無中文殘留');
+  await js(`document.querySelector('#mm-close')?.click()`);
+  await sleep(300);
+  await js(`document.querySelector('.tab-file')?.click()`);
+  await sleep(500);
+  await scanCheck('英文檔案後台無中文殘留');
+  await js(`document.querySelector('#bs-back')?.click()`);
+  await sleep(300);
+  await js(`(()=>{const q=document.querySelector('#ui-lang-quick');q.value='ru';q.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await sleep(800);
+  await scanCheck('俄文全介面無中文殘留');
+  await js(`(()=>{const q=document.querySelector('#ui-lang-quick');q.value='zh-Hant';q.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await sleep(800);
   check('切回繁中還原',
-    await js(`document.querySelector('#modal-title').textContent`) === '偏好設定');
+    await js(`document.querySelector('#tabs').textContent.includes('檔案')`));
   check('console error 0', errs.length === 0, errs.join(' | ').slice(0, 300));
   const failed = results.filter(r => !r).length;
   console.log(`ui-tauri-i18n-test: ${results.length - failed} passed, ${failed} failed`);

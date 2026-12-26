@@ -12,16 +12,23 @@
   var originals = new WeakMap(); // textNode -> {zh, applied}
   var attrOriginals = new WeakMap(); // element -> {attr: {zh, applied}}
   var EXCLUDE = '#viewer, #scroll-view, #docname, #doctabs, .outline-item, ' +
-    '#annot-list, #attach-list, #welcome-recent, #bs-recent-list, #ai-output, ' +
-    '.ai-result, script, style, canvas, [data-no-i18n]';
+    '#annot-list, #attach-list .attach-item > span, ' +
+    '#welcome-recent .recent-item, #bs-recent-list .bs-recent-item, ' +
+    '#ai-output, .ai-result, script, style, canvas, ' +
+    '[data-no-i18n]';
 
   function translateText(zh, locale) {
+    // 字典整句收錄優先（#154：括號後綴邏輯曾搶先，後綴中文沒翻）
+    if (Core.DICT[locale] && Core.DICT[locale][zh]) return Core.DICT[locale][zh];
     // 處理「檔案（F）」這類帶快捷鍵後綴
     var m = /^(.+?)(（[A-Z]）)$/.exec(zh);
-    if (m) return Core.t(locale, m[1]) + m[2];
-    // 「（無設定）」等括號後綴、尾隨省略號
-    m = /^(.+?)(\s*（[^）]*）|\.\.\.|…)$/.exec(zh);
-    if (m && Core.t(locale, m[1]) !== m[1]) return Core.t(locale, m[1]) + m[2];
+    if (m) return Core.t(locale, m[1]) + ' (' + m[2].slice(1, -1) + ')';
+    // 「（無設定）」等括號後綴：括號內也要翻；尾隨省略號保留
+    m = /^(.+?)(\s*（([^）]*)）|\.\.\.|…)$/.exec(zh);
+    if (m && Core.t(locale, m[1]) !== m[1]) {
+      if (m[3] !== undefined) return Core.t(locale, m[1]) + ' (' + Core.t(locale, m[3]) + ')';
+      return Core.t(locale, m[1]) + m[2];
+    }
     return Core.t(locale, zh);
   }
   function excluded(el) {
