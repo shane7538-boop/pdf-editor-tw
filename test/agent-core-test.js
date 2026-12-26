@@ -121,5 +121,36 @@ check('送翻前清亂碼', !A.buildTranslateMessages(
   [{id:'p1',text:'□潮州'}],'俄文')[1].content.includes('□'));
 check('俄文長詞塞框縮字', A.fitFontSize(12,
   'Подробная информация о расписании поездов', 180, 15, 1.3) < 12);
+/* #193 wang 2026-12-26 截圖：單一「快」殘留佔比低被放行計入已取代 */
+check('#193 單字快殘留被拒', !A.validateTranslation(
+  '區間快3054（枋寮 → 新左營）',
+  'Сегмент 快3054（Фанляо → СиньЦзяо）', 'ru').ok);
+check('#193 時刻表列完整俄文無CJK通過', A.validateTranslation(
+  '區間快3054（枋寮 → 新左營）',
+  'Пригородный экспресс 3054 (Фанляо → Синьцзоин)', 'ru').ok);
+check('#193 詳細資訊完整俄文通過', A.validateTranslation(
+  '詳細資訊', 'Подробная информация', 'ru').ok);
+check('#193 英文目標單字殘留被拒', !A.validateTranslation(
+  '區間快3054（枋寮 → 新左營）',
+  'Local Express 快3054 (Fangliao to Xinzuoying)', 'en').ok);
+const ruParse193 = A.parseTranslations(JSON.stringify({translations:[
+  {id:'p2b0',text:'Сегмент 快3054（Фанляо → СиньЦзяо）'},
+  {id:'p2b1',text:'Подробная информация'}]}),
+  [{id:'p2b0',text:'區間快3054（枋寮 → 新左營）'},
+   {id:'p2b1',text:'詳細資訊'}], 'ru');
+check('#193 單字殘留段算漏段不計成功', ruParse193.missing.includes('p2b0') &&
+  ruParse193.translations.p2b1 && ruParse193.rejected.p2b0);
+check('#193 單一中文字段落納入翻譯', A.isTranslatable('快', 'ru') === true);
+check('#193 單字目標繁中不翻', A.isTranslatable('快', 'zh-tw') === false);
+check('#193 混排俄文含中文納入重翻',
+  A.isTranslatable('Сегмент 快3054（Фанляо → СиньЦзяо）', 'ru') === true);
+check('#193 純俄文段落跳過',
+  A.isTranslatable('Подробная информация о расписании', 'ru') === false);
+check('#193 嚴格提示含車種站名範例',
+  A.buildTranslateMessages([{id:'p1',text:'區間快3054'}],'俄文',{strict:true})[0]
+    .content.includes('區間快3054'));
+check('#193 一般提示也要求不留漢字',
+  A.buildTranslateMessages([{id:'p1',text:'潮州'}],'俄文')[0]
+    .content.includes('不可留下中文漢字（任何一個都不行）'));
 console.log(pass + '/' + (pass + fail));
 process.exit(fail ? 1 : 0);
