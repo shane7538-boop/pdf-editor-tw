@@ -100,7 +100,7 @@
       S('ribbonIconScale', '功能區圖示大小百分比（80–160）', 'number', 100),
       S('ribbonTextScale', '功能區文字大小百分比（80–140）', 'number', 100),
       S('ribbonLabelMode', '功能區文字顯示', 'select', 'iconText', [['iconText', '圖示+文字'], ['iconOnly', '僅圖示'], ['textOnly', '僅文字']])
-    ] },
+    ], note: '逐顆調整：在功能區按鈕上按右鍵，可個別設定該顆圖示與文字大小；未調整的按鈕跟隨上方全域設定。' },
     { id: 'shortcuts', name: '快捷鍵', settings: [
       S('altAccessKeys', 'Alt+字母切換分頁', 'checkbox', true)
     ], note: '自訂快捷鍵重新指派尚未實作（固定快捷鍵表見說明分頁）。' },
@@ -188,6 +188,26 @@
     });
     return out;
   }
+  /* #148 逐顆按鈕大小驗證（與 v12-ui.js 同規則）：壞鍵/非數字丟棄、
+     超範圍夾回上下限（圖示 12–56px、文字 10–18px）、最多 600 顆，
+     避免匯入的惡意設定塞爆版面。 */
+  function sanitizeRibbonButtonSizes(obj) {
+    var out = {};
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+    var re = /^[A-Za-z0-9_-]+:(tool|act|pane|id|btn):[^:#\s]{1,80}#\d{1,3}$/;
+    Object.keys(obj).slice(0, 600).forEach(function (k) {
+      if (!re.test(k)) return;
+      var v = obj[k];
+      if (!v || typeof v !== 'object') return;
+      var icon = parseFloat(v.icon), label = parseFloat(v.label);
+      if (!isFinite(icon) || !isFinite(label)) return;
+      out[k] = {
+        icon: Math.round(Math.min(56, Math.max(12, icon)) * 2) / 2,
+        label: Math.round(Math.min(18, Math.max(10, label)) * 2) / 2
+      };
+    });
+    return out;
+  }
   function mergePrefs(saved) {
     var out = prefDefaults();
     if (saved && typeof saved === 'object') {
@@ -201,6 +221,8 @@
       else if (out.layout === 'wide') out.layout = 'standard';
       else if (['standard', 'reading', 'editing', 'forms', 'minimal'].indexOf(out.layout) < 0)
         out.layout = 'standard';
+      if (out.ribbonButtonSizes !== undefined)
+        out.ribbonButtonSizes = sanitizeRibbonButtonSizes(out.ribbonButtonSizes);
     }
     return out;
   }
@@ -758,7 +780,8 @@
   var api = {
     PREF_CATEGORIES: PREF_CATEGORIES,
     prefDefaults: prefDefaults, mergePrefs: mergePrefs,
-    sanitizeImportedPrefs: sanitizeImportedPrefs, SENSITIVE_PREF_KEYS: SENSITIVE_PREF_KEYS,
+    sanitizeImportedPrefs: sanitizeImportedPrefs,
+    sanitizeRibbonButtonSizes: sanitizeRibbonButtonSizes, SENSITIVE_PREF_KEYS: SENSITIVE_PREF_KEYS,
     prefCategoriesWithSettings: prefCategoriesWithSettings,
     macroVariables: macroVariables, expandMacroVars: expandMacroVars,
     ACTION_TYPES: ACTION_TYPES, actionType: actionType,

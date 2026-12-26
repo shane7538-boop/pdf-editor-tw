@@ -140,7 +140,7 @@ function makeEnv(prefs, prefEls) {
   /* ---------- 預設與舊 prefs 相容 ---------- */
   let env = makeEnv({});
   let d = env.RD.get();
-  check('預設 medium 100/100（不放大一級）',
+  check('預設 medium 100/100（#148 基準放大一級 36/18/12.5）',
     d.ribbonIconSize === 'medium' && d.ribbonIconScale === 100 && d.ribbonTextScale === 100,
     JSON.stringify(d));
   check('預設 CSS var 寫入 body inline',
@@ -149,14 +149,36 @@ function makeEnv(prefs, prefEls) {
   env = makeEnv({ ribbonIconSize: 'large', ribbonLabelMode: 'iconOnly' });
   check('舊 prefs（只有 large）applyFromPrefs 成功', env.RD.applyFromPrefs() === true);
   d = env.RD.get();
-  check('舊 large 換算 125/110 且模式保留',
-    d.ribbonIconScale === 125 && d.ribbonTextScale === 110 && d.ribbonLabelMode === 'iconOnly',
+  check('舊 large（無百分比）換算新預設 133.3/112 且模式保留',
+    d.ribbonIconScale === 133.3 && d.ribbonTextScale === 112 && d.ribbonLabelMode === 'iconOnly',
     JSON.stringify(d));
   check('舊 prefs 遷移回寫持久化',
     env.saved.length > 0 &&
-    env.saved[env.saved.length - 1].prefs.ribbonIconScale === 125 &&
-    env.saved[env.saved.length - 1].prefs.ribbonTextScale === 110,
+    env.saved[env.saved.length - 1].prefs.ribbonIconScale === 133.3 &&
+    env.saved[env.saved.length - 1].prefs.ribbonTextScale === 112,
     JSON.stringify(env.saved));
+
+  /* #148 舊預設遷移：存了舊大 125/110 → 新大 133.3/112（48/24/14px） */
+  env = makeEnv({ ribbonIconSize: 'large', ribbonIconScale: 125, ribbonTextScale: 110 });
+  env.RD.applyFromPrefs();
+  d = env.RD.get();
+  check('舊大 125/110 遷移新大 133.3/112 且名稱保留 large',
+    d.ribbonIconSize === 'large' && d.ribbonIconScale === 133.3 &&
+    d.ribbonTextScale === 112, JSON.stringify(d));
+  check('舊大遷移回寫持久化',
+    env.saved[env.saved.length - 1].prefs.ribbonIconScale === 133.3);
+  env = makeEnv({ ribbonIconSize: 'custom', ribbonIconScale: 125, ribbonTextScale: 110 });
+  env.RD.applyFromPrefs();
+  d = env.RD.get();
+  check('自訂 125/110 不被遷移（使用者自訂百分比保留）',
+    d.ribbonIconSize === 'custom' && d.ribbonIconScale === 125 &&
+    d.ribbonTextScale === 110, JSON.stringify(d));
+  env = makeEnv({ ribbonIconSize: 'xlarge', ribbonIconScale: 140, ribbonTextScale: 115 });
+  env.RD.applyFromPrefs();
+  d = env.RD.get();
+  check('舊特大 140/115 遷移新特大 150/120',
+    d.ribbonIconSize === 'xlarge' && d.ribbonIconScale === 150 &&
+    d.ribbonTextScale === 120, JSON.stringify(d));
 
   /* applyPrefs 路徑：mergePrefs 已補 100/100，仍須認出舊 small */
   env = makeEnv({});
@@ -174,15 +196,15 @@ function makeEnv(prefs, prefEls) {
   env = makeEnv({});
   env.RD.apply({ ribbonIconSize: 'xlarge' }, { persist: true });
   d = env.RD.get();
-  check('特大 = 140/115', d.ribbonIconScale === 140 && d.ribbonTextScale === 115, JSON.stringify(d));
-  check('特大 CSS var 1.4/1.15 + class + dataset',
-    env.body.style['--rb-icon-scale'] === '1.4' &&
-    env.body.style['--rb-text-scale'] === '1.15' &&
+  check('特大 = 150/120（54/27/15px）', d.ribbonIconScale === 150 && d.ribbonTextScale === 120, JSON.stringify(d));
+  check('特大 CSS var 1.5/1.2 + class + dataset',
+    env.body.style['--rb-icon-scale'] === '1.5' &&
+    env.body.style['--rb-text-scale'] === '1.2' &&
     env.body.classList.contains('ribbon-icon-xlarge') &&
-    env.body.dataset.ribbonIconScale === '140');
+    env.body.dataset.ribbonIconScale === '150');
   check('特大持久化含四欄位',
     env.saved[env.saved.length - 1].prefs.ribbonIconSize === 'xlarge' &&
-    env.saved[env.saved.length - 1].prefs.ribbonIconScale === 140);
+    env.saved[env.saved.length - 1].prefs.ribbonIconScale === 150);
 
   env.RD.apply({ ribbonIconScale: 999, ribbonTextScale: 1 });
   d = env.RD.get();
@@ -195,16 +217,17 @@ function makeEnv(prefs, prefEls) {
     d.ribbonIconScale === 80 && d.ribbonTextScale === 140, JSON.stringify(d));
   env.RD.apply({ ribbonIconScale: 'abc' });
   check('非數字百分比忽略保留現值', env.RD.get().ribbonIconScale === 80);
-  env.RD.apply({ ribbonIconScale: '125', ribbonTextScale: 110 });
+  env.RD.apply({ ribbonIconScale: '133.3', ribbonTextScale: 112 });
   d = env.RD.get();
-  check('百分比剛好等於預設時名稱自動對應 large',
-    d.ribbonIconSize === 'large' && d.ribbonIconScale === 125, JSON.stringify(d));
+  check('百分比剛好等於預設時名稱自動對應 large（48/24/14px）',
+    d.ribbonIconSize === 'large' && d.ribbonIconScale === 133.3, JSON.stringify(d));
   check('normalize 壞值保留 prev',
     env.RD.normalize({ ribbonIconSize: 'bogus', ribbonLabelMode: 'bogus' },
       { ribbonIconSize: 'medium', ribbonLabelMode: 'iconText', ribbonIconScale: 100, ribbonTextScale: 100 })
       .ribbonIconSize === 'medium');
   check('PRESETS/SCALE_RANGE 暴露正確',
-    env.RD.PRESETS.xlarge.ribbonIconScale === 140 &&
+    env.RD.PRESETS.xlarge.ribbonIconScale === 150 &&
+    env.RD.PRESETS.large.ribbonIconScale === 133.3 &&
     env.RD.SCALE_RANGE.ribbonIconScale.join() === '80,160' &&
     env.RD.SCALE_RANGE.ribbonTextScale.join() === '80,140');
 
@@ -236,8 +259,8 @@ function makeEnv(prefs, prefEls) {
   env.RD.apply({ ribbonIconSize: 'xlarge' });
   check('apply 同步偏好設定表單欄位',
     prefEls['#pref-ribbonIconSize'].value === 'xlarge' &&
-    String(prefEls['#pref-ribbonIconScale'].value) === '140' &&
-    String(prefEls['#pref-ribbonTextScale'].value) === '115');
+    String(prefEls['#pref-ribbonIconScale'].value) === '150' &&
+    String(prefEls['#pref-ribbonTextScale'].value) === '120');
 
   /* ---------- 右鍵選單：滑桿 + 快捷鈕 ---------- */
   env = makeEnv({});
@@ -283,24 +306,25 @@ function makeEnv(prefs, prefEls) {
   const xlargeBtn = menu._buttons.find(b => b.dataset.rcmValue === 'xlarge');
   xlargeBtn.fire('click');
   d = env.RD.get();
-  check('點特大快捷鈕 140/115 且選單保持開啟',
-    d.ribbonIconSize === 'xlarge' && d.ribbonIconScale === 140 &&
-    d.ribbonTextScale === 115 && menu.hidden === false, JSON.stringify(d));
+  check('點特大快捷鈕 150/120 且選單保持開啟',
+    d.ribbonIconSize === 'xlarge' && d.ribbonIconScale === 150 &&
+    d.ribbonTextScale === 120 && menu.hidden === false, JSON.stringify(d));
   check('快捷鈕同步滑桿位置與勾選',
-    String(iconSlider.value) === '140' && String(textSlider.value) === '115' &&
+    String(iconSlider.value) === '150' && String(textSlider.value) === '120' &&
     xlargeBtn._check.textContent === '✓' && xlargeBtn.attrs['aria-checked'] === 'true');
   menu._buttons.find(b => b.dataset.rcmValue === 'iconOnly').fire('click');
   check('點僅圖示關選單並生效',
     menu.hidden === true && env.RD.get().ribbonLabelMode === 'iconOnly');
 
   /* ---------- styles.css CSS var 套用 ---------- */
-  check('CSS 大/小圖示與標籤由百分比推導',
-    css.includes('--rb-icon-lg:calc(32px*var(--rb-icon-scale))') &&
-    css.includes('--rb-icon-sm:calc(16px*var(--rb-icon-scale))') &&
-    css.includes('--rb-label-size:calc(11.5px*var(--rb-text-scale))'));
-  check('CSS 特大 class 備援 1.4/1.15',
-    css.includes('body.ribbon-icon-xlarge{--rb-icon-scale:1.4;--rb-text-scale:1.15}'));
-  check('CSS rb-fit 公式保留中24/20/18與大40/36/32（係數）',
+  check('CSS 大/小圖示與標籤由百分比推導（#148 基準 36/18/12.5）',
+    css.includes('--rb-icon-lg:calc(36px*var(--rb-icon-scale))') &&
+    css.includes('--rb-icon-sm:calc(18px*var(--rb-icon-scale))') &&
+    css.includes('--rb-label-size:calc(12.5px*var(--rb-text-scale))'));
+  check('CSS 特大/大 class 備援 1.5/1.2 與 1.333/1.12',
+    css.includes('body.ribbon-icon-xlarge{--rb-icon-scale:1.5;--rb-text-scale:1.2}') &&
+    css.includes('body.ribbon-icon-large{--rb-icon-scale:1.333;--rb-text-scale:1.12}'));
+  check('CSS rb-fit 公式係數保留（中27/22.5/20.25、大48/46.5/41.25）',
     css.includes('max(var(--rb-icon-scale,1)*.75,var(--rb-icon-scale,1)*2 - 1.25)') &&
     css.includes('max(var(--rb-icon-scale,1)*.625,var(--rb-icon-scale,1)*2 - 1.375)') &&
     css.includes('max(var(--rb-icon-scale,1)*.5625,var(--rb-icon-scale,1)*1.75 - 1.1875)'));
